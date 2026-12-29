@@ -204,6 +204,7 @@
 | 2026-11-14 18:56 | Etapa 9 do plano AI-native: "Rolling back a version" no README do plugin (lado do mantenedor, lado do usuário, o que não volta sozinho, como ver qual binário roda, o store de memória com esquema desconhecido), ensaiado de ponta a ponta com um HOME descartável e um marketplace local (v0.1.0 → v0.2.0 simulada → v0.1.0) e com um store adulterado para o esquema 2. O ensaio achou que o `doctor` não diz qual binário roda, que o `scripts/broker` de um terminal não acha o binário fixado sem `CLAUDE_PLUGIN_DATA`, e que nenhum comando descarta um store ilegível; os dois últimos ficam como issue para o mantenedor | [D-200](#d-200--o-caminho-de-volta-de-uma-versão-ensaiado) |
 | 2026-11-14 19:02 | Etapa 10 do plano AI-native: três skills próprias em `.agents/skills/`, com links em `.claude/skills/` e `.grok/skills/` (`decision-entry`, `release`, `audit-rust`), cada uma com a seção que diz onde para, pela lista "Ask before"; o prompt da auditoria Rust virou a skill e o arquivo antigo, um ponteiro. O índice do changelog passa a ser um só, crescente do D-001 ao último, com a linha do D-188 que faltava; as horas do D-193 ao D-200 foram corrigidas para as dos commits | [D-201](#d-201--as-skills-do-repositório-e-um-índice-de-decisões-em-ordem) |
 | 2026-11-14 19:36 | Verificação final do plano AI-native: o analisador AINE, rodado de novo na ponta da pilha, dá 44 aprovados e 2 reprovados (antes, 26 e 20). Os 18 esperados passam, e os dois de credencial e de humano no caminho seguem reprovados por decisão (D-192). Nenhum item regrediu. O teste instável de `tests/plugin.rs` não se reproduziu em 70 rodadas sob carga | [D-202](#d-202--a-verificação-final-do-plano-ai-native-18-dos-20-itens-passam) |
+| 2026-12-29 02:05 | Removido o `CLAUDE.md` da raiz, que só importava `AGENTS.md`: nenhuma orientação exclusiva a migrar, e o Muse Code 1.5.1 avisava que o arquivo era ignorado pela precedência de `AGENTS.md`. O teste passa a exigir a ausência do redirecionamento | [D-203](#d-203--as-instruções-da-raiz-ficam-só-no-agentsmd) |
 
 ---
 
@@ -9824,4 +9825,23 @@ positivo.
 - abrir uma PR para ver o template (D-198);
 - abrir a issue do store ilegível e do resolvedor, com o texto do D-200;
 - promover o `secrets` a obrigatório, quando for a hora.
+
+## D-203 — As instruções da raiz ficam só no AGENTS.md
+
+**Decisão.** A pedido do mantenedor, remover o `CLAUDE.md` da raiz e manter as instruções em
+`AGENTS.md`. O arquivo removido continha apenas `@AGENTS.md`, portanto não havia orientação
+exclusiva a incorporar e o conteúdo de `AGENTS.md` fica inalterado. Esta decisão substitui
+somente o redirecionamento definido no
+[D-195](#d-195--o-agentsmd-roteia-o-agente-e-diz-o-que-pede-um-humano).
+
+**Motivo e alternativa recusada.** O Muse Code 1.5.1 informou que ignorava `CLAUDE.md` porque
+`AGENTS.md` tinha precedência no mesmo diretório. Manter o redirecionamento preservaria o aviso
+sem acrescentar instruções; duplicar o conteúdo criaria duas cópias para manter.
+
+**Verificação.** Em `tests/agents_md.rs`, a exigência do import foi substituída por uma asserção
+de ausência de `CLAUDE.md`. O teste falhou antes da remoção, demonstrando que detecta a
+reintrodução do arquivo. As suítes focadas são
+`cargo nextest run --locked --test skills --test agents_md`.
+
+**Pendências.** Nenhuma mudança no plugin, em credenciais ou nos portões de CI.
 

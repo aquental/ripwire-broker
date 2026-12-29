@@ -217,8 +217,11 @@ fn agents_md_fits_the_size_an_agent_reads_whole() {
 }
 
 #[test]
-fn claude_md_only_imports_agents_md() {
-    assert_eq!(read("CLAUDE.md"), "@AGENTS.md\n");
+fn root_instructions_have_no_redundant_claude_md() {
+    assert!(
+        !Path::new(ROOT).join("CLAUDE.md").exists(),
+        "keep root guidance in AGENTS.md without a redundant CLAUDE.md"
+    );
 }
 
 #[test]
