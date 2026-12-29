@@ -3212,16 +3212,22 @@ async fn bookkeeping_writes_keep_the_snapshot_warm() {
     }
 
     // A job is taken: the snapshot file is written again, no memory changed.
+    let version = store
+        .snapshot_version()
+        .expect("the warm snapshot's version");
     let _lease = store
         .lease_next(u64::MAX / 2)
         .unwrap()
         .expect("the edit's job");
     let env = ask().await.unwrap();
     assert!(
-        warm(&env),
+        !env.limitations.iter().any(|l| l.kind == "memory_cold"),
         "still warm after a write that changed no memory: {:?}",
         env.limitations
     );
+    // A reload can finish within the read deadline. Check the cache key as well
+    // so the test catches invalidation even when the reload is fast.
+    assert_eq!(store.snapshot_version(), Some(version));
 }
 
 fn now_ms() -> u64 {
