@@ -205,6 +205,7 @@
 | 2026-11-14 19:02 | Etapa 10 do plano AI-native: três skills próprias em `.agents/skills/`, com links em `.claude/skills/` e `.grok/skills/` (`decision-entry`, `release`, `audit-rust`), cada uma com a seção que diz onde para, pela lista "Ask before"; o prompt da auditoria Rust virou a skill e o arquivo antigo, um ponteiro. O índice do changelog passa a ser um só, crescente do D-001 ao último, com a linha do D-188 que faltava; as horas do D-193 ao D-200 foram corrigidas para as dos commits | [D-201](#d-201--as-skills-do-repositório-e-um-índice-de-decisões-em-ordem) |
 | 2026-11-14 19:36 | Verificação final do plano AI-native: o analisador AINE, rodado de novo na ponta da pilha, dá 44 aprovados e 2 reprovados (antes, 26 e 20). Os 18 esperados passam, e os dois de credencial e de humano no caminho seguem reprovados por decisão (D-192). Nenhum item regrediu. O teste instável de `tests/plugin.rs` não se reproduziu em 70 rodadas sob carga | [D-202](#d-202--a-verificação-final-do-plano-ai-native-18-dos-20-itens-passam) |
 | 2026-12-29 02:05 | Removido o `CLAUDE.md` da raiz, que só importava `AGENTS.md`: nenhuma orientação exclusiva a migrar, e o Muse Code 1.5.1 avisava que o arquivo era ignorado pela precedência de `AGENTS.md`. O teste passa a exigir a ausência do redirecionamento | [D-203](#d-203--as-instruções-da-raiz-ficam-só-no-agentsmd) |
+| 2026-12-29 02:49 | O teste de cache de memória verifica a versão do snapshot e a ausência de `memory_cold` após obter uma concessão, sem exigir que a leitura termine em 100 ms | [D-204](#d-204--o-teste-verifica-a-invalidação-do-snapshot) |
 
 ---
 
@@ -9845,3 +9846,17 @@ reintrodução do arquivo. As suítes focadas são
 
 **Pendências.** Nenhuma mudança no plugin, em credenciais ou nos portões de CI.
 
+
+## D-204 — O teste verifica a invalidação do snapshot
+
+A [issue #142](https://github.com/aquental/ripwire-broker/issues/142) registra falhas
+quando a leitura de um snapshot já em cache excede 100 ms sob carga no CI.
+Depois de obter uma concessão de trabalho, o teste verifica a ausência de
+`memory_cold` e compara a versão pública do snapshot com a versão anterior à
+escrita. A comparação detecta a invalidação mesmo se a recarga for rápida.
+O aquecimento inicial ainda exige uma resposta com memória.
+
+Mantivemos o prazo de 100 ms e o comportamento de produção. Aumentar o prazo
+reduziria a frequência da falha e permitiria que mais recargas passassem dentro
+do prazo. A regressão pode ser verificada incrementando a geração ao gravar a
+concessão e executando `bookkeeping_writes_keep_the_snapshot_warm`.
