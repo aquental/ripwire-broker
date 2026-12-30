@@ -560,7 +560,7 @@ foi injetado.
 | Campo | Tipo | Obrigatório | Padrão | Descrição |
 | --- | --- | --- | --- | --- |
 | `task` | string | sim | — | Pedido atual em linguagem natural, símbolo ou stack trace |
-| `budget_tokens` | integer | não | `2500` | Limite estimado para o conteúdo retornado |
+| `budget_tokens` | integer | não | `2500` | Limite estimado para o conteúdo retornado; mínimo 256 (512 com `--online`), máximo 100.000 |
 | `mode` | enum | não | `auto` | `auto`, `orient`, `debug`, `change`, `review` |
 | `include_docs` | boolean | não | `true` | Permite recuperar documentação relacionada |
 | `include_bodies` | boolean | não | `true` | Permite buscar corpos dentro do orçamento |
@@ -641,7 +641,10 @@ Notas sobre o envelope implementado:
 - `role` segue o §10.1. `source.basis` separa fatos do Ripwire (`ripwire`) de
   inferências do broker (`broker_inference`), conforme RF-08.
 - Todo texto do repositório fica em `content.untrusted_repository_data` (§15.2).
-- Com `truncated: true`, `budget` traz `next_step` (RF-05).
+- Com `truncated: true`, `budget` traz `next_step` (RF-05). Abaixo de 100.000 tokens
+  ele pode sugerir um `budget_tokens` maior, nunca acima desse teto; no teto sugere
+  só reduzir o escopo da tool (`a narrower task`, `fewer files or symbols`, ou
+  `include_test_commands: false` / mudanças menores na árvore).
 - Com um modelo local configurado (§10.3), `notes[]` traz até três notas
   arquiteturais geradas, uma por módulo dos itens incluídos. Cada nota traz `scope`,
   o `text` em `untrusted_repository_data`, `generated`, `model`, `derived_from`,
@@ -737,7 +740,7 @@ HTTP, na v1 ele não lê memória: o caminho fica pronto para quando houver cach
 | --- | --- | --- | --- | --- |
 | `files` | array de string | não | working tree | Arquivos alterados conhecidos pelo host |
 | `symbols` | array de string | não | `[]` | Símbolos deliberadamente modificados |
-| `budget_tokens` | integer | não | `1500` | Limite do delta de contexto |
+| `budget_tokens` | integer | não | `1500` | Limite do delta de contexto; mínimo 256, máximo 100.000 |
 | `include_seen` | boolean | não | `false` | Reenvia itens que a sessão já recebeu |
 
 #### Operações upstream
@@ -768,7 +771,7 @@ indisponível faz a ferramenta falhar ([D-143](changelog.md#d-143--auditoria-de-
 
 | Campo | Tipo | Obrigatório | Padrão | Descrição |
 | --- | --- | --- | --- | --- |
-| `budget_tokens` | integer | não | `1800` | Limite da resposta |
+| `budget_tokens` | integer | não | `1800` | Limite da resposta; mínimo 256, máximo 100.000 |
 | `include_test_commands` | boolean | não | `true` | Inclui comandos quando conhecidos |
 | `strict` | boolean | não | `false` | Também trata achados menores (`sev=minor`) como bloqueantes |
 | `note` | string (até 500 bytes) | não | ausente | Só com `--memory`: uma ou duas frases do agente sobre o que mudou, guardadas como nota `host_supplied` e enviadas ao provider de memória ([PRD jev-mem §5.2](../docs/jev-mem-prd.md)). Nunca muda a resposta; ignorado sem `--memory` |
@@ -1258,7 +1261,11 @@ pareça instrução ao agente. O broker deve:
   `--ripwire-max-rss-mb`, desligado por padrão. O Ripwire roda sob um supervisor
   interno que mede o RSS e mata o processo acima do limite, e o reinício controlado
   assume. Funciona igual no macOS e no Linux, onde `RLIMIT_AS` não serviria
-  ([D-050](changelog.md#d-050--limite-de-memória-do-ripwire-por-supervisor));
+  ([D-050](changelog.md#d-050--limite-de-memória-do-ripwire-por-supervisor)).
+  Com o limite ligado, cada sonda de `ps` tem 1 s; três falhas seguidas encerram o
+  filho supervisionado, e se `ps` não lê o próprio processo na partida a chamada
+  falha com `upstream_unavailable` sem lançar o ripwire
+  ([D-205](changelog.md#d-205--contratos-e-decisões-do-plano-de-correção-da-auditoria-rust));
 - stderr tratado como diagnóstico, não como instrução.
 
 ### 15.4 Transporte remoto futuro

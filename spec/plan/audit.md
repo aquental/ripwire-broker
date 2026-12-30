@@ -129,7 +129,7 @@ Executar com marcadores sintéticos distintos para corpo, caminho e credencial. 
 
 ## Revisão 4 · implementação · 29/12/2026
 
-Branch `fix/rust-audit`. Contratos em [D-205](../changelog.md#d-205--contratos-e-decisões-do-plano-de-correção-da-auditoria-rust) e [D-206](../changelog.md#d-206--a-versão-do-snapshot-não-sai-da-thread-assíncrona-depois-da-medição). HEAD de partida `7bb80e2` (achado 1 já commitado). O restante está no working tree, sem commit nesta rodada.
+Contratos em [D-205](../changelog.md#d-205--contratos-e-decisões-do-plano-de-correção-da-auditoria-rust) e [D-206](../changelog.md#d-206--a-versão-do-snapshot-não-sai-da-thread-assíncrona-depois-da-medição). A implementação entrou em `master` pela PR #158 (`304e049`).
 
 ### Achados
 
