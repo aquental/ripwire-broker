@@ -1197,6 +1197,56 @@ async fn checking_sources_counts_against_the_deadline() {
     );
 }
 
+/// A warm read revalidates the snapshot version on the hot path (D-205 PA-4). A FIFO in place
+/// of the generation record used to block that read, and with it every other task on a
+/// current-thread runtime. The runtime runs on a worker thread so a regression fails in two
+/// seconds instead of hanging the test process.
+#[test]
+fn a_fifo_generation_does_not_hold_the_async_thread_during_a_warm_read() {
+    let (root, st) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    common::write(root.path(), "src/a.rs", "fn a() {}\n");
+    let ws = identity::workspace_id(root.path()).unwrap();
+    let store = Arc::new(Store::new(st.path(), &ws));
+    store
+        .enqueue(&observed(root.path(), &ws, "src/a.rs", "eviction"))
+        .unwrap();
+    store.ingest().unwrap();
+    let recall = recall(&store, root.path(), passing());
+
+    let generation = store.dir().join("generation");
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(recall.read("warm up"));
+        std::fs::remove_file(&generation).unwrap();
+        assert!(
+            std::process::Command::new("mkfifo")
+                .arg(&generation)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let started = std::time::Instant::now();
+        let finished = rt.block_on(async {
+            tokio::join!(recall.read("eviction"), async {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                started.elapsed()
+            })
+        });
+        let _ = tx.send(finished.1);
+    });
+    let ticked = rx
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .expect("the warm read blocked on a FIFO generation");
+    assert!(
+        ticked < std::time::Duration::from_millis(150),
+        "the async thread was held for {ticked:?}"
+    );
+}
+
 #[tokio::test]
 async fn a_stale_memory_reached_by_a_relation_is_not_scored_either() {
     let (root, st) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());

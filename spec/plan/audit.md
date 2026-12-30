@@ -127,8 +127,44 @@ Executar com marcadores sintéticos distintos para corpo, caminho e credencial. 
 2. Executar Clippy e os alvos default e online de scripts/check.sh em ambiente equipado, com ripwire disponível, conferindo os códigos de saída. Repetir os casos concorrentes com carga e documentar duração e falhas. Verificar CA-10 novamente. Rodar cargo audit quando disponível e registrar versão e data da base. Não alterar gates nem habilitar testes pagos para obter aprovação.
 3. Fechar o documento com revisão das evidências, identificação dos casos pendentes e diff restrito ao plano. Fechar cada correção futura somente com as provas dos itens 1 e 2 e o contrato correspondente. Registrar decisões de implementação futuras em spec/changelog.md conforme AGENTS.md. A rodada atual excluiu testes pagos, serviços reais, medições de carga e outras plataformas.
 
+## Revisão 4 · implementação · 29/12/2026
+
+Branch `fix/rust-audit`. Contratos em [D-205](../changelog.md#d-205--contratos-e-decisões-do-plano-de-correção-da-auditoria-rust) e [D-206](../changelog.md#d-206--a-versão-do-snapshot-não-sai-da-thread-assíncrona-depois-da-medição). HEAD de partida `7bb80e2` (achado 1 já commitado). O restante está no working tree, sem commit nesta rodada.
+
+### Achados
+
+| Item | Prova vermelha | Mutação | Estado |
+| --- | --- | --- | --- |
+| 1 vigia | `the_supervisor_recovers_from_transient_ps_failures_and_resets_its_error_budget`, `persistent_ps_failures_stop_and_reap_the_supervised_child`, `losing_the_watcher_mid_run_stops_and_reaps_the_supervised_child`, `permanent_ps_unavailability_fails_closed_without_restarting_ripwire` | já no commit `7bb80e2` | fechado |
+| 2 drain | `drain_preserves_partial_ingestion_refusal_runs_ready_jobs_and_completes_after_freeing_capacity`, `drain_reports_spool_errors_without_blocking_existing_jobs_and_keeps_busy_and_suspended_precedence`, `memory_drain_exits_nonzero_when_spool_entries_are_refused_at_capacity` | descartar `ingest()` devolve `ingest_refused=None` e a CLI sai 0 com `drained 0 jobs (Empty)` | fechado |
+| 3 versão | `snapshot_version_does_not_block_on_a_fifo_or_follow_a_generation_link`, `a_fifo_generation_does_not_hold_the_async_thread_during_a_warm_read` | voltar a `read_to_string` faz o primeiro teste estourar 2 s | fechado; `spawn_blocking` recusado em D-206 |
+| 4 dedup | `two_named_symbols_on_the_same_line_are_both_kept` | tratar símbolo nomeado como ocupante exclusivo de `loc` deixa só `alpha` | fechado; D-008 preservado por `two_documentation_headings_on_the_same_line_stay_one_item` |
+| 5 next_step | `next_step_never_recommends_a_budget_the_schema_rejects` | texto antigo sugere `more than 100000` | fechado |
+
+Medição do achado 3: 5 000 `snapshot_version` aquecidas, síncrono 124,7 ms (24,9 µs), `spawn_blocking` 173,2 ms (34,6 µs).
+
+### Bateria complementar e matriz
+
+- MCP: `cancelling_one_of_two_identical_calls_leaves_the_other_running`, `closing_stdin_ends_the_server`, `an_mcp_error_keeps_its_code_and_does_not_echo_a_private_marker`. Os testes `an_older_client_can_cancel_its_call`, `a_client_cancellation_stops_the_tool_call` e `finished_calls_and_late_cancels_leave_nothing_behind` seguem passando.
+- Hooks: `two_hooks_of_the_same_session_serialize_and_a_new_session_starts_fresh`, `a_hook_still_answers_when_session_state_cannot_be_saved`.
+- Orçamento CLI: `a_budget_above_the_schema_ceiling_is_refused_on_the_cli` (`prompt` informa o teto e sai 0, como os demais erros de `prompt`).
+- Eval: `a_timeout_ends_the_agent_and_the_check_with_everything_they_started` já cobria timeout e grupo de processos.
+- Matriz: `a_body_marker_stays_in_the_envelope_and_out_of_status` (padrão); `an_online_failure_keeps_its_limitation_without_a_credential_marker` (online, `semantic_incomplete` / `auth`). Envelope, status, erro MCP e hook foram exercidos com marcador sintético. Stderr do drain parcial cita `full:nodes` e a pendência, sem corpo. Logs online de credencial e conta continuam nos testes já existentes de `online_protocol.rs`.
+
+Os oito casos concorrentes acima, mais cancelamento e drain, passaram em cinco rodadas seguidas (~2,3 s cada).
+
+### Portões
+
+- `scripts/check.sh default`: código 0. 975 testes, 5 ignorados; propriedades 44 e 10; CA-10 ok. Cobertura parcial.
+- `scripts/check.sh online`: código 0. 1014 testes, 8 ignorados (pagos, não executados). Cobertura parcial.
+- `cargo audit` 0.23.0, base com 1711 avisos, 2026-12-29: 4 vulnerabilidades no lockfile (`quinn-proto` 0.11.18, `quinn-udp` 0.5.15, `url` 2.5.8) e aviso unsound de `rustix` 1.1.5. `url` entra pelo `reqwest` do build online. `quinn-*` está no lockfile e não apareceu em `cargo tree` deste crate. `rustix` é dependência direta; o crate não chama `xattr`.
+- Não rodados: `scripts/check.sh plugin`, `scripts/check.sh secrets`, testes `--ignored` pagos, outras plataformas.
+
+Risco residual: atualizar as crates do `cargo audit`; pipe herdado de `bounded.rs` segue com leitor residual até EOF, como no desenho atual; a ordem de despacho do SDK sob carga continua sem prova além dos testes de cancelamento e status.
+
 ## Histórico da revisão
 
 - Revisão 1. Análise estática, grafo e Clippy.
 - Revisão 2. Grok 4.7 pediu validação dinâmica, distinção entre hipótese e impacto medido, cobertura por saída e critérios próprios do documento. Acrescentados os dois resultados da seleção local e os contratos por achado. O gate completo permanece requisito da implementação. Os resultados da seleção local não o substituem.
 - Revisão 3. Claude Fable 5.2, esforço médio, pediu política explícita para o vigia, critérios por saída e responsáveis. Incluídas essas condições, a validação do build padrão e a distinção entre observação e hipótese. A igualdade proposta para entradas brutas foi ajustada porque a sessão pode suprimir entradas ou convertê-las em referências. As propostas de mudança de comportamento dependem de decisão formal futura. O mantenedor autorizou commit e publicação deste plano em branch de revisão.
+- Revisão 4. Implementação dos cinco achados, bateria complementar, matriz de saídas e portões default/online na branch `fix/rust-audit`.

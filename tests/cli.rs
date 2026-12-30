@@ -6214,3 +6214,196 @@ for line in sys.stdin:
         "unsupervised startup launched ripwire once"
     );
 }
+
+#[cfg(feature = "online")]
+#[test]
+fn memory_drain_exits_nonzero_when_spool_entries_are_refused_at_capacity() {
+    use ripwire_broker::memory::identity::workspace_id;
+    use ripwire_broker::memory::model::{Kind, Record, TimestampRole};
+    use ripwire_broker::memory::store::Store;
+
+    let (ws, state) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let root = ws.path().canonicalize().unwrap();
+    let id = workspace_id(&root).unwrap();
+    let store = Store::new(state.path(), &id);
+    let make_record = |n: usize| -> Record {
+        let hex = format!("{n:064x}");
+        serde_json::from_value(json!({
+            "schema_version": 1,
+            "policy_version": "memory-policy/v2",
+            "node_id": hex,
+            "content_hash": hex,
+            "workspace_id": id,
+            "event_key": hex,
+            "kind": Kind::ExplicitNote,
+            "content": format!("note {n}"),
+            "observed_at_ms": 1_000,
+            "ingest_seq": (n + 1) as u64,
+            "timestamp_role": TimestampRole::Observation,
+            "expires_at_ms": u64::MAX / 2,
+            "generation": 1
+        }))
+        .unwrap()
+    };
+
+    // Fill the snapshot to the default 2,000-node cap with no ready jobs, so no HTTP request
+    // is ever attempted, then leave one valid observation waiting in the spool.
+    let mut full = store.load().unwrap();
+    full.generation = 1;
+    for n in 0..store.limits().max_nodes {
+        let r = make_record(n);
+        full.nodes.insert(r.node_id.clone(), r);
+    }
+    store.publish(&full).unwrap();
+    let pending_rec = make_record(9_999);
+    store.enqueue(&pending_rec).unwrap();
+    assert_eq!(store.pending().unwrap(), 1);
+
+    let out = Proc::new(env!("CARGO_BIN_EXE_ripwire-broker"))
+        .args([
+            "memory",
+            "drain",
+            "--workspace",
+            root.to_str().unwrap(),
+            "--state-dir",
+            state.path().to_str().unwrap(),
+            "--online",
+        ])
+        .env("RIPWIRE_BROKER_JEV_API_KEY", "tok-unused")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "stdout={stdout:?} stderr={stderr:?}"
+    );
+    assert!(
+        stderr.contains("full:nodes") && stderr.contains("1 pending"),
+        "expected refusal and pending count on stderr, got: {stderr}"
+    );
+    assert_eq!(
+        store.pending().unwrap(),
+        1,
+        "the refused observation must stay in the spool"
+    );
+}
+
+#[test]
+fn two_hooks_of_the_same_session_serialize_and_a_new_session_starts_fresh() {
+    require_ripwire!();
+    let repo = common::sample_repo();
+    let state = tempfile::tempdir().unwrap();
+    let args = [
+        "hook",
+        "claude-code",
+        "user-prompt-submit",
+        "--state-dir",
+        state.path().to_str().unwrap(),
+    ];
+    let event = prompt_event(repo.path(), "s-parallel", "how is login validated?");
+    let spawn = |stdin: String| {
+        let mut child = Proc::new(env!("CARGO_BIN_EXE_ripwire-broker"))
+            .args(args)
+            .env_remove("XDG_STATE_HOME")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(stdin.as_bytes())
+            .unwrap();
+        child
+    };
+    let a = spawn(event.clone());
+    let b = spawn(event);
+    let out_a = a.wait_with_output().unwrap();
+    let out_b = b.wait_with_output().unwrap();
+    assert_eq!(out_a.status.code(), Some(0));
+    assert_eq!(out_b.status.code(), Some(0));
+    let texts = [
+        String::from_utf8_lossy(&out_a.stdout).into_owned(),
+        String::from_utf8_lossy(&out_b.stdout).into_owned(),
+    ];
+    let injected = texts
+        .iter()
+        .filter(|t| t.contains("additionalContext"))
+        .count();
+    assert!(
+        injected >= 1,
+        "at least one hook of the session injects: {texts:?}"
+    );
+
+    let (code, other, err) = run(
+        &args,
+        &prompt_event(repo.path(), "s-other", "how is login validated?"),
+    );
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        other.contains("additionalContext"),
+        "a different session is not suppressed: {other}"
+    );
+}
+
+#[test]
+fn a_hook_still_answers_when_session_state_cannot_be_saved() {
+    require_ripwire!();
+    let repo = common::sample_repo();
+    let state = tempfile::tempdir().unwrap();
+    let dir = state.path().join("locked");
+    std::fs::create_dir(&dir).unwrap();
+    let (code, first, err) = run(
+        &[
+            "hook",
+            "claude-code",
+            "user-prompt-submit",
+            "--state-dir",
+            dir.to_str().unwrap(),
+        ],
+        &prompt_event(repo.path(), "s-save", "how is login validated?"),
+    );
+    assert_eq!(code, 0, "{err}");
+    assert!(first.contains("additionalContext"), "{first}");
+    use std::os::unix::fs::PermissionsExt;
+    let mut perms = std::fs::metadata(&dir).unwrap().permissions();
+    perms.set_mode(0o500);
+    std::fs::set_permissions(&dir, perms).unwrap();
+    let (code, second, err) = run(
+        &[
+            "hook",
+            "claude-code",
+            "user-prompt-submit",
+            "--state-dir",
+            dir.to_str().unwrap(),
+        ],
+        &prompt_event(repo.path(), "s-save", "how is login validated?"),
+    );
+    assert_eq!(code, 0, "the host is never failed: {err}");
+    let _ = second;
+}
+
+#[test]
+fn a_budget_above_the_schema_ceiling_is_refused_on_the_cli() {
+    let (code, _out, err) = run(
+        &[
+            "prompt",
+            "--workspace",
+            "/tmp",
+            "--budget",
+            "100001",
+            "orient me",
+        ],
+        "",
+    );
+    assert!(
+        err.contains("budget_tokens must be at most 100000"),
+        "the CLI names the ceiling: code={code} err={err}"
+    );
+}

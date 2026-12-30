@@ -1861,3 +1861,133 @@ async fn serve_with_the_debug_log_opens_it_beside_the_store_and_hands_it_to_coll
     .unwrap();
     assert!(off.publish().debug.is_none());
 }
+
+// --- D-205 / audit item 2: drain preserves partial and failed ingestion ---
+
+#[tokio::test]
+async fn drain_preserves_partial_ingestion_refusal_runs_ready_jobs_and_completes_after_freeing_capacity()
+ {
+    use ripwire_broker::memory::store::{Full, Limits, Refusal};
+
+    let dir = tempfile::tempdir().unwrap();
+    let limits = Limits {
+        max_nodes: 2,
+        ..Limits::default()
+    };
+    let store = Arc::new(Store::with_limits(dir.path(), "ws-cap", limits));
+    let clock = ripwire_broker::memory::time::SystemClock;
+
+    // One job already ingested and ready; two more waiting in the spool (3 > max_nodes = 2).
+    store.enqueue(&rec(1, "first note", &["a"])).unwrap();
+    assert_eq!(store.ingest().unwrap().added, 1);
+    store.enqueue(&rec(2, "second note", &["b"])).unwrap();
+    store.enqueue(&rec(3, "third note", &["c"])).unwrap();
+    assert_eq!(store.pending().unwrap(), 2);
+
+    let w = Worker::new(store.clone(), Scripted::new(vec![]), config(0));
+    let first = runtime::drain(&store, &w, &clock, 20, runtime::DRAIN_DEADLINE)
+        .await
+        .unwrap();
+    assert_eq!(first.jobs, 2, "both admitted jobs ran");
+    assert_eq!(first.stop, DrainStop::Empty);
+    assert_eq!(first.ingest_refused, Some(Refusal::Full(Full::Nodes)));
+    assert_eq!(
+        store.pending().unwrap(),
+        1,
+        "the refused observation stays in the spool"
+    );
+
+    // Table item 2: store at capacity, one valid pending entry and no ready job.
+    let second = runtime::drain(&store, &w, &clock, 20, runtime::DRAIN_DEADLINE)
+        .await
+        .unwrap();
+    assert_eq!((second.jobs, second.stop), (0, DrainStop::Empty));
+    assert_eq!(second.ingest_refused, Some(Refusal::Full(Full::Nodes)));
+    assert_eq!(store.pending().unwrap(), 1);
+
+    // Free one slot and drain again: the remaining observation is ingested and enriched once.
+    assert_eq!(store.forget(&id(1), u64::MAX / 2).unwrap(), 1);
+    let third = runtime::drain(&store, &w, &clock, 20, runtime::DRAIN_DEADLINE)
+        .await
+        .unwrap();
+    assert_eq!((third.jobs, third.stop), (1, DrainStop::Empty));
+    assert_eq!(third.ingest_refused, None);
+    assert_eq!(store.pending().unwrap(), 0);
+    let final_state = store.load().unwrap();
+    assert_eq!(final_state.nodes.len(), 2);
+    assert!(final_state.nodes.contains_key(&id(2)));
+    assert!(final_state.nodes.contains_key(&id(3)));
+}
+
+#[tokio::test]
+async fn drain_reports_spool_errors_without_blocking_existing_jobs_and_keeps_busy_and_suspended_precedence()
+ {
+    use ripwire_broker::memory::store::{Full, Limits, Refusal, Unavailable};
+
+    let clock = ripwire_broker::memory::time::SystemClock;
+
+    // 1. Broken spool with 1 ready job, then 0 ready jobs.
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(stored(dir.path(), &[rec(1, "existing ready job", &["a"])]));
+    let spool = store.dir().join("spool");
+    let _ = std::fs::remove_dir_all(&spool);
+    std::fs::write(&spool, "not a directory").unwrap();
+
+    let w = Worker::new(store.clone(), Scripted::new(vec![]), config(0));
+    let with_jobs = runtime::drain(&store, &w, &clock, 20, runtime::DRAIN_DEADLINE)
+        .await
+        .unwrap();
+    assert_eq!((with_jobs.jobs, with_jobs.stop), (1, DrainStop::Empty));
+    assert_eq!(
+        with_jobs.ingest_refused,
+        Some(Refusal::Unavailable(Unavailable::Io))
+    );
+
+    let without_jobs = runtime::drain(&store, &w, &clock, 20, runtime::DRAIN_DEADLINE)
+        .await
+        .unwrap();
+    assert_eq!(
+        (without_jobs.jobs, without_jobs.stop),
+        (0, DrainStop::Empty)
+    );
+    assert_eq!(
+        without_jobs.ingest_refused,
+        Some(Refusal::Unavailable(Unavailable::Io))
+    );
+
+    // 2. Busy takes precedence even when a live server holds both remote_slot and writer lock.
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(stored(dir.path(), &[rec(1, "held", &["a"])]));
+    store.enqueue(&rec(2, "pending", &["b"])).unwrap();
+    let _remote = store.remote_slot().unwrap().unwrap();
+    let _writer = store.writer().unwrap();
+    let w = Worker::new(store.clone(), Scripted::new(vec![]), config(0));
+    let busy = runtime::drain(&store, &w, &clock, 20, runtime::DRAIN_DEADLINE)
+        .await
+        .unwrap();
+    assert_eq!(
+        (busy.jobs, busy.stop, busy.ingest_refused),
+        (0, DrainStop::Busy, None)
+    );
+
+    // 3. Suspended preserves its stop reason even when ingestion hit a cap.
+    let dir = tempfile::tempdir().unwrap();
+    let limits = Limits {
+        max_nodes: 1,
+        ..Limits::default()
+    };
+    let store = Arc::new(Store::with_limits(dir.path(), "ws-auth", limits));
+    store.enqueue(&rec(1, "admitted", &["a"])).unwrap();
+    store.ingest().unwrap();
+    store.enqueue(&rec(2, "refused", &["b"])).unwrap();
+    let refused_auth = Worker::new(
+        store.clone(),
+        Scripted::new(vec![Some(ClassifyError::Auth(401))]),
+        config(0),
+    );
+    let suspended = runtime::drain(&store, &refused_auth, &clock, 20, runtime::DRAIN_DEADLINE)
+        .await
+        .unwrap();
+    assert_eq!(suspended.stop, DrainStop::Suspended);
+    assert_eq!(suspended.ingest_refused, Some(Refusal::Full(Full::Nodes)));
+}

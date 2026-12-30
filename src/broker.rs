@@ -1298,6 +1298,12 @@ impl Broker {
     /// resolved to the item it points to): the evidence notes may use.
     fn envelope_full(&self, shape: Shape, entries: Vec<Entry>) -> (Envelope, Vec<Item>) {
         // Counted once each: the summary describes what was found, not its repetitions.
+        // Priority order first, so the first dedup keeps the same winner as the later fit.
+        let mut entries = entries;
+        entries.sort_by_key(|e| match e {
+            Entry::Limitation(_) => 0,
+            Entry::Item(p, _) | Entry::Test(p, _) | Entry::Risk(p, _) => *p,
+        });
         let entries = crate::dedup::dedup(entries);
         let Shape {
             tool,

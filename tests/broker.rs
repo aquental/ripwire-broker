@@ -420,6 +420,102 @@ async fn two_symbols_with_the_same_body_are_both_kept() {
     assert_eq!(bodies, 1, "the body itself goes out once: {out:#}");
 }
 
+fn same_line_pack(first: &str, second: &str) -> String {
+    format!(
+        r#"<ctx schema="ripwire.pack-task/v1" task="t" route="subtoken+body" est_tokens="100" budget_tokens="4000"><sigs><d l="7" n="{first}" p="src/pair.rs" r="1">fn {first}()</d><d l="7" n="{second}" p="src/pair.rs" r="2">fn {second}()</d><d l="7" n="{first}" p="src/pair.rs" r="3">fn {first}()</d></sigs><bodies shown="2" total="2" capped="0"><b t="fn" l="7" p="src/pair.rs" n="{first}"><![CDATA[fn shared() {{ default() }}]]></b><b t="fn" l="7" p="src/pair.rs" n="{second}"><![CDATA[fn shared() {{ default() }}]]></b></bodies></ctx>"#
+    )
+}
+
+#[tokio::test]
+async fn two_named_symbols_on_the_same_line_are_both_kept() {
+    for (first, second) in [("alpha", "beta"), ("beta", "alpha")] {
+        let pack = same_line_pack(first, second);
+        let (b, _fake, _ws) = broker(FakeUpstream::new().answer_text("explore", &pack)).await;
+        let out = to_json(
+            &b.context_for_task(orient("how do alpha and beta share a line?"))
+                .await
+                .unwrap(),
+        );
+        let items = out["items"].as_array().unwrap();
+        let names: Vec<&str> = items
+            .iter()
+            .filter(|i| i["path"] == "src/pair.rs")
+            .filter_map(|i| i["symbol"].as_str())
+            .collect();
+        assert!(
+            names.contains(&"alpha") && names.contains(&"beta"),
+            "{first} then {second}: {out:#}"
+        );
+        assert_eq!(
+            names.iter().filter(|n| **n == "alpha").count(),
+            1,
+            "the exact repeat is dropped: {out:#}"
+        );
+        let bodies = items.iter().filter(|i| i.get("content").is_some()).count();
+        assert_eq!(bodies, 1, "the shared body goes out once: {out:#}");
+
+        let mut again_req = orient("how do alpha and beta share a line?");
+        again_req.include_seen = true;
+        let again = to_json(&b.context_for_task(again_req).await.unwrap());
+        let again_names: Vec<&str> = again["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|i| i["symbol"].as_str())
+            .collect();
+        assert!(
+            again_names.contains(&"alpha") && again_names.contains(&"beta"),
+            "the second call still names both: {again:#}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn two_documentation_headings_on_the_same_line_stay_one_item() {
+    let pack = r#"<ctx schema="ripwire.pack-task/v1" task="t" route="subtoken+body" est_tokens="100" budget_tokens="4000"><sigs><d l="1" n="Authentication decision" p="docs/auth.md" r="1"># Authentication decision</d><d l="1" n="auth" p="docs/auth.md" r="2"># Authentication decision</d></sigs><bodies shown="2" total="2" capped="0"><b t="sec" l="1" p="docs/auth.md" n="Authentication decision"><![CDATA[# Authentication decision
+Tokens are validated.]]></b><b t="sec" l="1" p="docs/auth.md" n="auth"><![CDATA[# Authentication decision
+Tokens are validated.]]></b></bodies></ctx>"#;
+    let (b, _fake, _ws) = broker(FakeUpstream::new().answer_text("explore", pack)).await;
+    let out = to_json(
+        &b.context_for_task(orient("how are the routes authenticated?"))
+            .await
+            .unwrap(),
+    );
+    let docs = out["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["path"] == "docs/auth.md")
+        .count();
+    assert_eq!(
+        docs, 1,
+        "D-008 still collapses documentation sections: {out:#}"
+    );
+}
+
+#[tokio::test]
+async fn two_anonymous_documentation_blocks_on_the_same_line_stay_one_item() {
+    let payload = "docs\n━━ docs/auth.md (relevance 9) ━━ [lines=\"1-2\"]\n# Authentication decision\nTokens.\n━━ docs/auth.md (relevance 8) ━━ [lines=\"1-3\"]\n# Authentication decision\nTokens again.\n";
+    let (b, _fake, _ws) = broker(FakeUpstream::new().answer_text("memory_recall", payload)).await;
+    let out = to_json(
+        &b.context_for_task(TaskRequest::new(
+            "qual foi a decisão de arquitetura sobre autenticação?",
+        ))
+        .await
+        .unwrap(),
+    );
+    let docs = out["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["path"] == "docs/auth.md")
+        .count();
+    assert_eq!(
+        docs, 1,
+        "anonymous documentation on one line stays one item: {out:#}"
+    );
+}
+
 #[tokio::test]
 async fn an_explicit_mode_overrides_the_router() {
     let (b, fake, _ws) = broker(FakeUpstream::new().answer("explore", "explore_export_auth")).await;
@@ -1827,6 +1923,174 @@ async fn every_tool_enforces_the_budget_ceiling() {
         b.context_before_finish(finish).await.is_err(),
         "context_before_finish"
     );
+}
+
+fn bulky_symbols(n: usize) -> String {
+    let mut sigs = String::new();
+    let mut bodies = String::new();
+    for i in 0..n {
+        sigs.push_str(&format!(
+            "<d l=\"{}\" n=\"sym{i}\" p=\"src/f{i}.py\" r=\"{}\">def sym{i}():</d>",
+            i + 1,
+            i + 1
+        ));
+        bodies.push_str(&format!(
+            "<b t=\"fn\" l=\"{}\" p=\"src/f{i}.py\" n=\"sym{i}\"><![CDATA[def sym{i}():\n    return \"{}\"]]></b>",
+            i + 1,
+            "x".repeat(2400)
+        ));
+    }
+    format!(
+        "<ctx schema=\"ripwire.pack-task/v1\" task=\"t\" route=\"subtoken+body\" est_tokens=\"1\" budget_tokens=\"1\"><sigs>{sigs}</sigs><bodies shown=\"{n}\" total=\"{n}\">{bodies}</bodies></ctx>"
+    )
+}
+
+fn bulky_situation(n: usize) -> String {
+    let files: Vec<String> = (0..n)
+        .map(|i| {
+            format!(
+                r#"{{"file":"src/very/long/path/to/dependent/module/dep{i}.py","dependent_symbols":1}}"#
+            )
+        })
+        .collect();
+    format!(
+        r#"{{"changed_files":[{{"file":"src/auth.py"}}],"blast_radius":[{}],"tests_to_run":[],"forgotten":[]}}"#,
+        files.join(",")
+    )
+}
+
+fn bulky_quality(n: usize) -> String {
+    let rows: Vec<String> = (0..n)
+        .map(|i| {
+            format!(
+                r#"{{"kind":"complexity","sym":"s{i}","was":0,"now":42,"p":"src/f{i}.py:1","origin":"new-symbol"}}"#
+            )
+        })
+        .collect();
+    format!(
+        r#"{{"regressions":{n},"minor":0,"r":[{}]}}"#,
+        rows.join(",")
+    )
+}
+
+fn recommended_budgets(next_step: &str) -> Vec<u32> {
+    next_step
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|s| !s.is_empty())
+        .filter_map(|s| s.parse().ok())
+        .collect()
+}
+
+fn assert_next_step_fits_schema(tool: &str, budget: u32, next_step: &str) {
+    for n in recommended_budgets(next_step) {
+        assert!(
+            n <= ripwire_broker::broker::MAX_BUDGET_TOKENS,
+            "{tool} at {budget} recommended {n}: {next_step}"
+        );
+    }
+    if budget >= ripwire_broker::broker::MAX_BUDGET_TOKENS {
+        assert!(
+            !next_step.contains("budget_tokens"),
+            "{tool} at the ceiling must not suggest raising budget_tokens: {next_step}"
+        );
+    }
+    match tool {
+        "context_for_task" => assert!(
+            next_step.contains("narrower task") || next_step.contains("budget_tokens"),
+            "{next_step}"
+        ),
+        "context_after_edit" => assert!(
+            next_step.contains("fewer files or symbols") || next_step.contains("budget_tokens"),
+            "{next_step}"
+        ),
+        "context_before_finish" => assert!(
+            next_step.contains("include_test_commands") || next_step.contains("budget_tokens"),
+            "{next_step}"
+        ),
+        other => panic!("{other}"),
+    }
+}
+
+#[tokio::test]
+async fn next_step_never_recommends_a_budget_the_schema_rejects() {
+    use ripwire_broker::broker::MAX_BUDGET_TOKENS;
+
+    let pack = bulky_symbols(220);
+    let (b, _fake, _ws) = broker(FakeUpstream::new().answer_text("explore", &pack)).await;
+    for budget in [MAX_BUDGET_TOKENS - 1, MAX_BUDGET_TOKENS] {
+        let mut req = TaskRequest::new("orient me through every symbol");
+        req.mode = Mode::Orient;
+        req.budget_tokens = budget;
+        let out = to_json(&b.context_for_task(req).await.unwrap());
+        assert!(
+            out["budget"]["omitted"].as_u64().unwrap() > 0,
+            "budget {budget} must omit: {out:#}"
+        );
+        let next = out["budget"]["next_step"].as_str().unwrap();
+        assert_next_step_fits_schema("context_for_task", budget, next);
+        if let Some(&suggested) = recommended_budgets(next)
+            .iter()
+            .find(|n| **n > budget && **n <= MAX_BUDGET_TOKENS)
+        {
+            let mut again = TaskRequest::new("orient me through every symbol");
+            again.mode = Mode::Orient;
+            again.budget_tokens = suggested;
+            assert!(
+                b.context_for_task(again).await.is_ok(),
+                "recommended budget {suggested} must be accepted"
+            );
+        }
+        assert_eq!(
+            out["budget"]["shown"].as_u64().unwrap() + out["budget"]["omitted"].as_u64().unwrap(),
+            220,
+            "{out:#}"
+        );
+    }
+
+    let situation = bulky_situation(2800);
+    let (edit, _f, ws) = broker(
+        FakeUpstream::new()
+            .answer_text("situational_awareness", &situation)
+            .answer("edit_check", "edit_check_login")
+            .answer("impact", "impact_login"),
+    )
+    .await;
+    common::write(ws.path(), "src/auth.py", "changed");
+    for budget in [MAX_BUDGET_TOKENS - 1, MAX_BUDGET_TOKENS] {
+        let req = EditRequest {
+            files: vec!["src/auth.py".into()],
+            budget_tokens: budget,
+            ..EditRequest::default()
+        };
+        let out = to_json(&edit.context_after_edit(req).await.unwrap());
+        assert!(
+            out["budget"]["omitted"].as_u64().unwrap() > 0,
+            "budget {budget} must omit edit entries: {out:#}"
+        );
+        let next = out["budget"]["next_step"].as_str().unwrap();
+        assert_next_step_fits_schema("context_after_edit", budget, next);
+    }
+
+    let quality = bulky_quality(2800);
+    let (finish, _f, _ws) = broker(
+        FakeUpstream::new()
+            .answer_text("situational_awareness", &situation)
+            .answer_text("quality_delta", &quality),
+    )
+    .await;
+    for budget in [MAX_BUDGET_TOKENS - 1, MAX_BUDGET_TOKENS] {
+        let req = FinishRequest {
+            budget_tokens: budget,
+            include_test_commands: true,
+            ..FinishRequest::default()
+        };
+        let out = to_json(&finish.context_before_finish(req).await.unwrap());
+        if out["budget"]["omitted"].as_u64().unwrap() == 0 {
+            panic!("budget {budget} must omit finish entries: {out:#}");
+        }
+        let next = out["budget"]["next_step"].as_str().unwrap();
+        assert_next_step_fits_schema("context_before_finish", budget, next);
+    }
 }
 
 // --- D-099: shaping stays exact under any budget ---
@@ -3633,4 +3897,32 @@ async fn memory_reads_and_stores_are_counted_for_the_status_line() {
     three_calls(&b, ws.path()).await;
     assert_eq!(total(&activity.mem_stores), 2, "one per edit and finish");
     assert_eq!(total(&activity.mem_reads), 0, "no read setup, no read");
+}
+
+/// Output matrix, default build: a body marker stays in the envelope's untrusted field and
+/// never reaches status.
+#[tokio::test]
+async fn a_body_marker_stays_in_the_envelope_and_out_of_status() {
+    let pack = r#"<ctx schema="ripwire.pack-task/v1" task="t" route="subtoken+body" est_tokens="40" budget_tokens="2000"><sigs><d l="1" n="marked" p="src/marked.rs" r="1">fn marked()</d></sigs><bodies shown="1" total="1" capped="0"><b t="fn" l="1" p="src/marked.rs" n="marked"><![CDATA[fn marked() { /* MARKER-BODY-77 */ }]]></b></bodies></ctx>"#;
+    let (b, _fake, ws) = broker(FakeUpstream::new().answer_text("explore", pack)).await;
+    let out = to_json(
+        &b.context_for_task(orient("where is marked?"))
+            .await
+            .unwrap(),
+    );
+    let body = out["items"][0]["content"]["untrusted_repository_data"]
+        .as_str()
+        .unwrap();
+    assert!(body.contains("MARKER-BODY-77"), "{out:#}");
+    assert_eq!(out["items"][0]["source"]["verb"], "explore");
+    let status = to_json(&b.status().await).to_string();
+    assert!(
+        !status.contains("MARKER-BODY-77"),
+        "status leaked the body marker: {status}"
+    );
+    assert!(
+        !status.contains("where is marked?"),
+        "status leaked the task: {status}"
+    );
+    let _ = ws;
 }

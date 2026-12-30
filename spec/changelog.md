@@ -207,6 +207,7 @@
 | 2026-12-29 02:05 | Removido o `CLAUDE.md` da raiz, que só importava `AGENTS.md`: nenhuma orientação exclusiva a migrar, e o Muse Code 1.5.1 avisava que o arquivo era ignorado pela precedência de `AGENTS.md`. O teste passa a exigir a ausência do redirecionamento | [D-203](#d-203--as-instruções-da-raiz-ficam-só-no-agentsmd) |
 | 2026-12-29 02:49 | O teste de cache de memória verifica a versão do snapshot e a ausência de `memory_cold` após obter uma concessão, sem exigir que a leitura termine em 100 ms | [D-204](#d-204--o-teste-verifica-a-invalidação-do-snapshot) |
 | 2026-12-29 22:52 | Aprovadas as seis decisões (PA-1 a PA-6) que fecham os contratos de `spec/plan/audit.md` antes da implementação: dedup preserva `loc` para documentação e itens anônimos e ordena por prioridade antes da primeira passagem (conciliando o achado 4 com o D-008); supervisor sonda `ps` com prazo individual de 1 s e até 3 falhas consecutivas, vigia monitorado pelo supervisor e pré-checagem de `ps` no launch supervisionado; `memory drain` verifica `remote_slot` para preservar `Busy`, drena jobs prontos mesmo com recusa parcial de ingestão e sai com código 1 quando sobra recusa/erro de ingestão; `snapshot_version` usa `read_checked` fora do mutex `warm` (com `spawn_blocking` decidido por medição); `next_step` respeita o teto de 100.000 e os argumentos reais do schema de cada tool; execução em TDD na branch `fix/rust-audit` cobrindo os cinco achados, a bateria complementar e a matriz de saídas | [D-205](#d-205--contratos-e-decisões-do-plano-de-correção-da-auditoria-rust) |
+| 2026-12-29 23:40 | A leitura aquecida de `snapshot_version` fica na thread assíncrona, fora do mutex `warm`, depois de `read_checked`: 5 000 chamadas levaram 24,9 µs síncronas e 34,6 µs com `spawn_blocking`, e o FIFO deixou de bloquear o runtime. `cargo audit` 0.23.0 (1711 avisos, 2026-12-29) achou RUSTSEC-2026-0523/0524/0538/0592 no lockfile e o aviso unsound de `rustix` 1.1.5; a correção dessas crates fica para o mantenedor | [D-206](#d-206--a-versão-do-snapshot-não-sai-da-thread-assíncrona-depois-da-medição) |
 
 ---
 
@@ -9941,3 +9942,33 @@ próprios testes vermelhos em `tests/` nos commits seguintes.
 
 **Pendências.** Execução das etapas 1 a 5, bateria complementar, matriz de saídas e portões finais
 nesta branch; push e abertura de PR ficam com o mantenedor ([D-192](#d-192--credencial-do-agente-risco-aceito)).
+
+## D-206 — A versão do snapshot não sai da thread assíncrona depois da medição
+
+A [D-205](#d-205--contratos-e-decisões-do-plano-de-correção-da-auditoria-rust) (`PA-4`) pedia
+`read_checked` fora do mutex `warm` e deixava `spawn_blocking` para depois da medição. Na
+árvore de `fix/rust-audit`, 5 000 leituras aquecidas de `Store::snapshot_version` levaram
+124,7 ms no caminho síncrono (24,9 µs/chamada) e 173,2 ms com `spawn_blocking`
+(34,6 µs/chamada). Depois de `read_checked`, um FIFO ou um link no arquivo `generation` já
+não bloqueia a leitura, e o teste em runtime de uma thread mostra outra tarefa avançando.
+
+**Decidido.** Manter a consulta na thread assíncrona, fora do mutex, descontando o tempo
+gasto do prazo da leitura. Não adotar `spawn_blocking` neste caminho: o ganho medido não
+paga o custo por consulta, e o bloqueio que o achado 3 descrevia era o `read_to_string`
+sem `O_NONBLOCK`.
+
+**Alternativa recusada.** Mover toda `snapshot_version` para o pool bloqueante, como o
+carregamento do snapshot já faz.
+
+**Como é testado.** `snapshot_version_does_not_block_on_a_fifo_or_follow_a_generation_link`,
+`a_fifo_generation_does_not_hold_the_async_thread_during_a_warm_read`,
+`bookkeeping_writes_keep_the_snapshot_warm` e
+`a_cold_large_snapshot_omits_memory_with_a_limitation_and_warms_up`.
+
+**Pendências.** `cargo audit` 0.23.0 em 2026-12-29, com 1711 avisos da base RustSec,
+reportou RUSTSEC-2026-0523 e RUSTSEC-2026-0524 (`quinn-proto` 0.11.18), RUSTSEC-2026-0538
+(`quinn-udp` 0.5.15), RUSTSEC-2026-0592 (`url` 2.5.8, via `reqwest` no build online) e o
+aviso unsound RUSTSEC-2026-0486 (`rustix` 1.1.5, `xattr`; o crate não chama `xattr`).
+Atualizar essas crates fica com o mantenedor. Os alvos `plugin` e `secrets` de
+`scripts/check.sh` não rodaram nesta rodada. Push e PR continuam com o mantenedor
+([D-192](#d-192--credencial-do-agente-risco-aceito)).

@@ -260,7 +260,15 @@ async fn memory_drain(
         let clock = memory::time::SystemClock;
         let drained = drain(&store, &worker, &clock, DRAIN_JOBS, DRAIN_DEADLINE).await;
         store.debug("drain", || match &drained {
-            Ok(d) => format!("jobs={} stop={:?}", d.jobs, d.stop),
+            Ok(d) => match d.ingest_refused {
+                Some(r) => format!(
+                    "jobs={} stop={:?} ingest_refused={}",
+                    d.jobs,
+                    d.stop,
+                    r.as_str()
+                ),
+                None => format!("jobs={} stop={:?}", d.jobs, d.stop),
+            },
             Err(r) => format!("failed={}", r.as_str()),
         });
         match drained {
@@ -272,6 +280,17 @@ async fn memory_drain(
                 "the provider refused the credential after {} jobs",
                 d.jobs
             )),
+            Ok(d) if let Some(refusal) = d.ingest_refused => {
+                let pending = store.pending().unwrap_or(0);
+                eprintln!(
+                    "memory drain --online: drained {} jobs ({:?}); ingestion incomplete ({}, {} pending in spool)",
+                    d.jobs,
+                    d.stop,
+                    refusal.as_str(),
+                    pending
+                );
+                ExitCode::FAILURE
+            }
             Ok(d) => {
                 println!("drained {} jobs ({:?})", d.jobs, d.stop);
                 ExitCode::SUCCESS

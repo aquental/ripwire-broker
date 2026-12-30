@@ -254,10 +254,15 @@ impl Recall {
     /// for at most `within`. A load outlives the wait and warms the copy for the next call.
     async fn state(&self, within: std::time::Duration) -> Result<Arc<State>, Miss> {
         let store = self.setup.store.clone();
+        // Version I/O stays off the warm mutex so one slow reader does not serialize the others
+        // (D-205 PA-4). The comparison itself still happens under the lock.
+        let started = tokio::time::Instant::now();
+        let current = store.snapshot_version();
+        let within = within.saturating_sub(started.elapsed());
         let mut loaded = {
             let mut warm = self.warm.lock().unwrap();
             if let Some((version, state)) = &warm.state
-                && *version == store.snapshot_version()
+                && *version == current
             {
                 return Ok(state.clone());
             }

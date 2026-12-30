@@ -9,14 +9,31 @@ use std::collections::HashSet;
 /// and RF-06 forbids repeating the body, not naming the second symbol.
 pub fn dedup(entries: Vec<Entry>) -> Vec<Entry> {
     let mut seen: HashSet<String> = HashSet::new();
+    // Named code symbols occupy a line against later anonymous or documentation entries, but
+    // not against another named code symbol on that line (D-205 PA-1).
+    let mut occupied_locs: HashSet<String> = HashSet::new();
     entries
         .into_iter()
         .filter_map(|mut e| {
-            let (identity, body) = keys(&e);
+            let (identity, body, loc, named_code) = keys(&e);
             if identity.iter().any(|k| seen.contains(k)) {
                 return None;
             }
+            if !named_code
+                && loc
+                    .as_ref()
+                    .is_some_and(|k| seen.contains(k) || occupied_locs.contains(k))
+            {
+                return None;
+            }
             seen.extend(identity);
+            if let Some(loc) = loc {
+                if named_code {
+                    occupied_locs.insert(loc);
+                } else {
+                    seen.insert(loc);
+                }
+            }
             if let (Some(body), Entry::Item(_, i)) = (body, &mut e)
                 && !seen.insert(body)
             {
@@ -27,24 +44,24 @@ pub fn dedup(entries: Vec<Entry>) -> Vec<Entry> {
         .collect()
 }
 
-/// What makes an entry the same as another, and its body's key when it has one.
-fn keys(e: &Entry) -> (Vec<String>, Option<String>) {
+/// What makes an entry the same as another, its body's key when it has one, the line it
+/// occupies, and whether that line is claimed only against anonymous or documentation entries.
+fn keys(e: &Entry) -> (Vec<String>, Option<String>, Option<String>, bool) {
     match e {
         Entry::Item(_, i) => {
-            let mut k = match &i.symbol {
+            let named_code = i.kind == "symbol" && i.symbol.is_some();
+            let k = match &i.symbol {
                 Some(sym) => vec![format!("sym:{}::{sym}", i.path)],
                 None => vec![format!("file:{}:{:?}", i.path, i.line)],
             };
-            if let Some(line) = i.line {
-                k.push(format!("loc:{}:{line}", i.path));
-            }
+            let loc = i.line.map(|line| format!("loc:{}:{line}", i.path));
             let body = i
                 .content
                 .as_ref()
                 .map(|c| format!("body:{}", c.untrusted_repository_data.trim()));
-            (k, body)
+            (k, body, loc, named_code)
         }
-        Entry::Test(_, t) => (vec![format!("test:{}", t.path)], None),
+        Entry::Test(_, t) => (vec![format!("test:{}", t.path)], None, None, false),
         // The message is part of a risk: two regressions of one symbol are two risks.
         Entry::Risk(_, r) => (
             vec![format!(
@@ -52,7 +69,14 @@ fn keys(e: &Entry) -> (Vec<String>, Option<String>) {
                 r.kind, r.path, r.symbol, r.message
             )],
             None,
+            None,
+            false,
         ),
-        Entry::Limitation(l) => (vec![format!("lim:{}:{}", l.kind, l.detail)], None),
+        Entry::Limitation(l) => (
+            vec![format!("lim:{}:{}", l.kind, l.detail)],
+            None,
+            None,
+            false,
+        ),
     }
 }
