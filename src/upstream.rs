@@ -131,6 +131,14 @@ impl RipwireUpstream {
 }
 
 async fn launch(config: &UpstreamConfig) -> Result<Arc<ClientRuntime>, UpstreamError> {
+    if config.supervisor.is_some() {
+        tokio::task::spawn_blocking(crate::supervise::ps_available)
+            .await
+            .map_err(|e| {
+                UpstreamError::Unavailable(format!("memory supervision unavailable: {e}"))
+            })?
+            .map_err(UpstreamError::Unavailable)?;
+    }
     // Arguments are passed as an array, never through a shell (PRD 14.3 / 15.3).
     let mut program = config.binary.to_string_lossy().into_owned();
     let mut args = vec![

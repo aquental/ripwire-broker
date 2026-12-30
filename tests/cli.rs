@@ -5840,3 +5840,377 @@ fn install_with_the_debug_log_writes_it_on_the_server_and_the_hooks() {
         }
     }
 }
+
+// --- D-205 / audit item 1: supervisor and watcher observation failures ---
+
+fn pid_alive(pid: &str) -> bool {
+    Proc::new("kill")
+        .args(["-0", pid])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+fn wait_for_file(path: &std::path::Path, within: Duration) -> String {
+    let deadline = std::time::Instant::now() + within;
+    loop {
+        if let Ok(text) = std::fs::read_to_string(path) {
+            let trimmed = text.trim();
+            if !trimmed.is_empty() {
+                return trimmed.to_string();
+            }
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "timed out waiting for {}",
+            path.display()
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn wait_child_bounded(
+    mut proc: std::process::Child,
+    within: Duration,
+) -> Option<(Option<i32>, String)> {
+    use std::io::Read;
+    let mut stderr = proc.stderr.take().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut buf = String::new();
+        let _ = stderr.read_to_string(&mut buf);
+        let _ = tx.send(buf);
+    });
+    let deadline = std::time::Instant::now() + within;
+    loop {
+        if let Some(status) = proc.try_wait().unwrap() {
+            let err = rx.recv_timeout(Duration::from_secs(2)).unwrap_or_default();
+            return Some((status.code(), err));
+        }
+        if std::time::Instant::now() >= deadline {
+            let _ = proc.kill();
+            let _ = proc.wait();
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn the_supervisor_recovers_from_transient_ps_failures_and_resets_its_error_budget() {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let calls = dir.path().join("ps_calls");
+    let child_pid_file = dir.path().join("child.pid");
+    // Sequence: 2 failures, 1 valid reading below limit (resets the 3-strike budget),
+    // 2 more failures (4 total > 3, proving reset), then a reading over 100 MiB.
+    common::write_executable(
+        &bin.join("ps"),
+        format!(
+            "#!/bin/sh\n\
+             echo x >> '{calls}'\n\
+             n=$(wc -l < '{calls}' | tr -d ' ')\n\
+             case \"$n\" in\n\
+               1) exit 1 ;;\n\
+               2) echo 'not-a-number'; exit 0 ;;\n\
+               3) echo '51200 Thu Jan  1 00:00:00 1970'; exit 0 ;;\n\
+               4|5) exit 1 ;;\n\
+               *) echo '524288 Thu Jan  1 00:00:00 1970'; exit 0 ;;\n\
+             esac\n",
+            calls = calls.display()
+        ),
+    );
+    let path_env = format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let child_cmd = format!("echo $$ > '{}'; exec sleep 30", child_pid_file.display());
+    let sup = Proc::new(env!("CARGO_BIN_EXE_ripwire-broker"))
+        .args([
+            "__supervise",
+            "--max-rss-mb",
+            "100",
+            "--",
+            "sh",
+            "-c",
+            &child_cmd,
+        ])
+        .env("PATH", &path_env)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    let child_pid = wait_for_file(&child_pid_file, Duration::from_secs(5));
+    let outcome = wait_child_bounded(sup, Duration::from_secs(10));
+    let was_alive = pid_alive(&child_pid);
+    if was_alive {
+        let _ = Proc::new("kill").args(["-9", &child_pid]).status();
+    }
+
+    let (code, err) =
+        outcome.expect("supervisor hung instead of enforcing the limit after recovery");
+    assert_ne!(code, Some(0), "{err}");
+    assert!(
+        err.contains("memory limit"),
+        "expected limit enforcement after transient recovery, got: {err}"
+    );
+    assert!(!was_alive, "supervised child {child_pid} survived");
+    let count = std::fs::read_to_string(&calls).unwrap().lines().count();
+    assert!(count >= 6, "expected at least 6 probes, got {count}");
+}
+
+#[test]
+fn persistent_ps_failures_stop_and_reap_the_supervised_child() {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let calls = dir.path().join("ps_calls");
+    let child_pid_file = dir.path().join("child.pid");
+    // Call 2 hangs past the 1 s probe deadline; calls 1 and 3 fail fast.
+    common::write_executable(
+        &bin.join("ps"),
+        format!(
+            "#!/bin/sh\n\
+             echo x >> '{calls}'\n\
+             n=$(wc -l < '{calls}' | tr -d ' ')\n\
+             if [ \"$n\" = 2 ]; then exec sleep 10; fi\n\
+             exit 1\n",
+            calls = calls.display()
+        ),
+    );
+    let path_env = format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let child_cmd = format!("echo $$ > '{}'; exec sleep 30", child_pid_file.display());
+    let started = std::time::Instant::now();
+    let sup = Proc::new(env!("CARGO_BIN_EXE_ripwire-broker"))
+        .args([
+            "__supervise",
+            "--max-rss-mb",
+            "100",
+            "--",
+            "sh",
+            "-c",
+            &child_cmd,
+        ])
+        .env("PATH", &path_env)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    let child_pid = wait_for_file(&child_pid_file, Duration::from_secs(5));
+    let outcome = wait_child_bounded(sup, Duration::from_secs(6));
+    let was_alive = pid_alive(&child_pid);
+    if was_alive {
+        let _ = Proc::new("kill").args(["-9", &child_pid]).status();
+    }
+
+    let (code, err) =
+        outcome.expect("supervisor left the child running after persistent ps failures");
+    assert_ne!(code, Some(0), "{err}");
+    assert!(
+        err.contains("memory supervision unavailable"),
+        "missing diagnostic on stderr: {err}"
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(6),
+        "probe timeout did not bound the hung ps"
+    );
+    assert!(!was_alive, "child {child_pid} was not stopped and reaped");
+    let count = std::fs::read_to_string(&calls).unwrap().lines().count();
+    assert_eq!(
+        count, 3,
+        "expected 3 failed probes before stopping, got {count}"
+    );
+}
+
+#[test]
+fn losing_the_watcher_mid_run_stops_and_reaps_the_supervised_child() {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let watcher_pid_file = dir.path().join("watcher.pid");
+    let child_pid_file = dir.path().join("child.pid");
+    common::write_executable(
+        &bin.join("ps"),
+        format!(
+            "#!/bin/sh\n\
+             if [ ! -s '{w}' ]; then echo \"$PPID\" > '{w}'; fi\n\
+             echo '51200 Thu Jan  1 00:00:00 1970'\n",
+            w = watcher_pid_file.display()
+        ),
+    );
+    let path_env = format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let child_cmd = format!("echo $$ > '{}'; exec sleep 30", child_pid_file.display());
+    let sup = Proc::new(env!("CARGO_BIN_EXE_ripwire-broker"))
+        .args([
+            "__supervise",
+            "--max-rss-mb",
+            "100",
+            "--",
+            "sh",
+            "-c",
+            &child_cmd,
+        ])
+        .env("PATH", &path_env)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    let child_pid = wait_for_file(&child_pid_file, Duration::from_secs(5));
+    let watcher_pid = wait_for_file(&watcher_pid_file, Duration::from_secs(5));
+    let _ = Proc::new("kill").args(["-9", &watcher_pid]).status();
+
+    let outcome = wait_child_bounded(sup, Duration::from_secs(5));
+    let was_alive = pid_alive(&child_pid);
+    if was_alive {
+        let _ = Proc::new("kill").args(["-9", &child_pid]).status();
+    }
+
+    let (code, err) = outcome.expect("supervisor continued without its killed watcher");
+    assert_ne!(code, Some(0), "{err}");
+    assert!(err.contains("memory supervision unavailable"), "{err}");
+    assert!(!was_alive, "child {child_pid} survived loss of watcher");
+}
+
+#[test]
+fn permanent_ps_unavailability_fails_closed_without_restarting_ripwire() {
+    use std::io::{BufRead, Write};
+    let ws = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    common::write_executable(&bin.join("ps"), "#!/bin/sh\nexit 1\n");
+    let mcp_launches = dir.path().join("mcp_launches");
+    let fake_ripwire = dir.path().join("fake-ripwire");
+    let verbs = common::fake::RIPWIRE_TOOLS
+        .iter()
+        .map(|v| format!("\"{v}\""))
+        .collect::<Vec<_>>()
+        .join(",");
+    common::write_executable(
+        &fake_ripwire,
+        format!(
+            r#"#!/usr/bin/env python3
+import json, sys
+if "--version" in sys.argv:
+    print("ripwire 0.6.4"); sys.exit(0)
+with open("{launches}", "a") as f:
+    f.write("launch\n")
+for line in sys.stdin:
+    msg = json.loads(line)
+    if "id" not in msg:
+        continue
+    if msg.get("method") == "tools/list":
+        result = {{"tools": [{{"name": v, "inputSchema": {{"type": "object"}}}} for v in [{verbs}]]}}
+    else:
+        result = {{"content": [{{"type": "text", "text": "<ctx></ctx>"}}]}}
+    sys.stdout.write(json.dumps({{"jsonrpc": "2.0", "id": msg["id"], "result": result}}) + "\n")
+    sys.stdout.flush()
+"#,
+            launches = mcp_launches.display()
+        ),
+    );
+    let path_env = format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+
+    let ask_twice = |with_limit: bool| -> (Value, Value) {
+        let mut cmd = Proc::new(env!("CARGO_BIN_EXE_ripwire-broker"));
+        cmd.args([
+            "--workspace",
+            ws.path().to_str().unwrap(),
+            "--ripwire",
+            fake_ripwire.to_str().unwrap(),
+        ]);
+        if with_limit {
+            cmd.args(["--ripwire-max-rss-mb", "256"]);
+        }
+        let mut child = cmd
+            .env("PATH", &path_env)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        let mut lines = std::io::BufReader::new(child.stdout.take().unwrap()).lines();
+        let call = |id: u32| {
+            json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "method": "tools/call",
+                "params": {
+                    "name": "context_for_task",
+                    "arguments": {"task": "orient me", "mode": "orient"},
+                    "_meta": {"protocolVersion": "2026-07-28"}
+                }
+            })
+        };
+        writeln!(stdin, "{}", call(1)).unwrap();
+        let first: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
+        writeln!(stdin, "{}", call(2)).unwrap();
+        let second: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
+        drop(stdin);
+        let _ = child.kill();
+        let _ = child.wait();
+        (first, second)
+    };
+
+    let (first, second) = ask_twice(true);
+    for ans in [&first, &second] {
+        assert_eq!(
+            ans["result"]["structuredContent"]["error"], "upstream_unavailable",
+            "{ans}"
+        );
+        assert!(
+            ans["result"]["structuredContent"]["message"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("memory supervision unavailable"),
+            "{ans}"
+        );
+    }
+    let launched = std::fs::read_to_string(&mcp_launches)
+        .unwrap_or_default()
+        .lines()
+        .count();
+    assert_eq!(
+        launched, 0,
+        "ripwire must not be launched or restarted repeatedly without ps"
+    );
+
+    // Without --ripwire-max-rss-mb, normal startup works even when ps is unavailable.
+    let (unsupervised, _) = ask_twice(false);
+    assert_eq!(unsupervised["result"]["isError"], false, "{unsupervised}");
+    assert_eq!(
+        unsupervised["result"]["structuredContent"]["schema_version"], "ripwire-broker.context/v1",
+        "{unsupervised}"
+    );
+    let launched_after = std::fs::read_to_string(&mcp_launches)
+        .unwrap_or_default()
+        .lines()
+        .count();
+    assert_eq!(
+        launched_after, 1,
+        "unsupervised startup launched ripwire once"
+    );
+}
