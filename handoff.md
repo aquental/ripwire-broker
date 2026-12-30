@@ -1,7 +1,7 @@
 # Handoff — ripwire-broker
 
-Estado em 2026-11-14, até o
-[D-202](spec/changelog.md#d-202--a-verificação-final-do-plano-ai-native-18-dos-20-itens-passam).
+Estado em 2026-12-29, até o
+[D-206](spec/changelog.md#d-206--a-versão-do-snapshot-não-sai-da-thread-assíncrona-depois-da-medição).
 Quem é agente começa pelo [`AGENTS.md`](AGENTS.md): comandos, regras e o que pede o mantenedor.
 O passo a passo de cada teste que falta está em
 [`spec/plan/roteiro-testes-pendentes.md`](spec/plan/roteiro-testes-pendentes.md).
@@ -38,6 +38,7 @@ da Cloudflare). O PRD vigente é
 | achados baixos, memória, primeira parte (D-150) | sete corrigidos em TDD, entre eles o worker esperando o store no pool bloqueante (grupo 3) |
 | achados baixos, memória (segunda parte) e eval (D-151) | corrigidos em TDD, com o pânico do worker, o `is_error` de infraestrutura e o prompt que segurava o timeout (grupo 3); o `connected` conferido num init real |
 | leitor do workspace por `openat` (D-152) | cada componente aberto relativo ao anterior, sem seguir link, pela crate `rustix`: um diretório trocado por link depois das conferências não leva mais para fora do workspace |
+| auditoria Rust (D-205, D-206, [plano](spec/plan/audit.md)) | os cinco achados corrigidos em TDD e mesclados na PR #158: o vigia distingue falha de `ps` de filho ausente, `memory drain` sai 1 quando a ingestão fica incompleta, a versão do snapshot usa `read_checked` fora do mutex, símbolos de código distintos na mesma linha não se anulam, e `next_step` respeita o teto de 100.000 e o schema de cada tool. `spawn_blocking` na leitura da versão foi medido e recusado (D-206). Ficam com o mantenedor as crates apontadas pelo `cargo audit` |
 | revisão de 2026-10-04 (D-146) | os cinco achados de maior impacto em produção corrigidos em TDD (leitura do online fora da thread assíncrona, TOCTOU do leitor, chave fora dos processos filhos, prazo no `ripwire --version`, erros do worker de memória no stderr); os demais ficam na lista abaixo |
 | plugin do Claude Code ([plano](spec/plan/mod-plan.md), §25 do PRD) | Etapas 1 e 2 implementadas (D-158, D-159): `integrations/claude-code/` é o plugin e o mod (`hooks/register.ts`, testes em `integrations/claude-code/tests/`, `claude plugin test integrations/claude-code`, Claude Code 2.1.292), a raiz é o marketplace `aquental`. Release `v0.1.0` publicado pelo `release.yml` e fixado no `checksums.txt` (D-160). Mods sem variável de early access desde o 2.1.292 (D-161); o `register.ts` e o kit tipados com as declarações do host, e `MultiEdit` como `/^MultiEdit$/` no matcher, porque o literal quebrava a inferência nos tipos do 2.1.295 (#83); o braço `broker-plugin` do eval é trabalho futuro (D-162). O que falta é do mantenedor, listado no §5a do plano: verificações numa sessão real (P1, P2, P6, P7), instalar pelo marketplace (P3), medir (P8); depois a T3.4 e a T6.1 |
 | `--memory` · memória persistente ([PRD](docs/jev-mem-prd.md), [plano](spec/plan/jev-mem-plan.md)) | Fases 0 a 5 feitas (D-136 a D-142): store, coleta pelas tools e pelos hooks, comandos locais, worker de enriquecimento no `serve --memory`, `memory drain --online`, a leitura em `context_for_task` (`memories[]`, `provenance.memory`, seção legível no texto MCP), a consolidação (cadência de 20 enriquecimentos ou 24 h, decisões e ligações por par, nota derivada pelo `--summarizer-cmd` só com o gate de 0,85) e o instrumento da avaliação (`--memory-selection deterministic`, braços `broker-memory` e `broker-memory-deterministic`, sequências no corpus, custo da memória no relatório). A T2.0 (Choice no modelo pinado) rodou com a chave real. A T3.12, o texto enriquecido das observações (`memory-observation/v2`, PRD v0.4 §5.2, D-171), está implementada e sozinha não é entregue (D-172). A entrega vem da T3.13 (D-173, PRD v0.5): `context_before_finish` aceita `note`, uma ou duas frases do agente, guardadas como nota `host_supplied`; no cenário do roteiro ela teve 0,77 e foi entregue. Pendente: a T3.11, validar num Claude Code e num Codex reais que os hosts usam as memórias; os hooks não as trazem na v1 (não fazem HTTP e não há cache de decisões). A T5.3, a rodada da avaliação, teve as etapas 0 a 3 (D-182 a D-187): `--memory` **não é promovido** (o braço B não passa no gate de custo) e a rodada do Codex ficou inconclusiva; como continuar está [abaixo](#em-andamento-a-rodada-da-memória-t53-como-continuar). Fase 6 (fechamento) não começada; **experimental**. Para acompanhar ao vivo: `--memory-debug-log` (D-164), uma linha por evento em `debug.log` ao lado do store, escrita pelo servidor, pelos hooks e pelos comandos, para `tail -F`. A leitura faz o routing junto com o primeiro scoring e não pergunta se deve parar sem evidência (D-165): 1–2 requests, cabendo nos 850 ms. Num A/B da leitura com store sintético a seleção não mudou e a mediana caiu de 782 para 524 ms |
@@ -107,8 +108,8 @@ cargo lint                  # o clippy do job default (alias em .cargo/config.to
   lê o JSON do host, monta e ajusta a linha; o segundo é a projeção que os hooks publicam por sessão
   e workspace (`statusline/<hash>.json` no state-dir) e que o comando só lê. `src/hook.rs` publica,
   `src/install.rs` registra com `--statusline`.
-- **`AGENTS.md` e `CLAUDE.md`:** as instruções que o agente carrega ao abrir a sessão; o
-  `CLAUDE.md` só importa o `AGENTS.md`. `tests/agents_md.rs` confere tamanho, caminhos, seções
+- **`AGENTS.md`:** as instruções que o agente carrega ao abrir a sessão. O `CLAUDE.md` da
+  raiz foi removido (D-203). `tests/agents_md.rs` confere tamanho, caminhos, seções
   e comandos citados.
 - **`scripts/check.sh` e `.cargo/config.toml`:** o comando único dos checks de PR e os aliases
   `cargo lint`/`lint-online` (D-194); `tests/check_script.rs` o testa com ferramentas falsas.
@@ -120,7 +121,8 @@ cargo lint                  # o clippy do job default (alias em .cargo/config.to
   falsos. `tests/common/workflow.rs` lê os workflows por linha, sem comentários, para os testes.
 - **`tests/`:** um arquivo por costura pública (`broker`, `mcp_surface`, `hooks`, `cli`, `statusline`,
   `notes`, `summarizer`, `worktree`, `upstream_ripwire`, `online*`, `memory_*`, `props*`, `eval`,
-  `plugin`). As fixtures do ripwire e dos hosts são gravações reais.
+  `plugin`). As fixtures ficam sintéticas: as do ripwire vêm de um repositório de rascunho,
+  e as dos hooks usam placeholders.
 - **`spec/`:**
   - `ripwire-broker-mcp.md`: o PRD;
   - `changelog.md`: todas as decisões (D-NNN), a tabela de índice no topo;
