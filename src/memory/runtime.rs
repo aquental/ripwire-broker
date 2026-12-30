@@ -270,6 +270,8 @@ pub enum DrainStop {
 pub struct Drained {
     pub jobs: usize,
     pub stop: DrainStop,
+    /// Why spool ingestion stopped early or failed before draining ready jobs, when it did.
+    pub ingest_refused: Option<Refusal>,
 }
 
 /// No job is ready: a consolidation round that came due runs, if a whole round's time is left
@@ -300,13 +302,25 @@ pub async fn drain(
     max_jobs: usize,
     deadline: Duration,
 ) -> Result<Drained, Refusal> {
-    let _ = store.ingest();
     if store.remote_slot()?.is_none() {
         return Ok(Drained {
             jobs: 0,
             stop: DrainStop::Busy,
+            ingest_refused: None,
         });
     }
+    let ingest_refused = match store.ingest() {
+        Ok(ingested) => ingested.refused.map(Refusal::Full),
+        Err(Refusal::Revoked) => return Err(Refusal::Revoked),
+        Err(Refusal::Locked) if store.remote_slot()?.is_none() => {
+            return Ok(Drained {
+                jobs: 0,
+                stop: DrainStop::Busy,
+                ingest_refused: None,
+            });
+        }
+        Err(r) => Some(r),
+    };
     let until = tokio::time::Instant::now() + deadline;
     let mut jobs = 0;
     loop {
@@ -314,6 +328,7 @@ pub async fn drain(
             return Ok(Drained {
                 jobs,
                 stop: DrainStop::Jobs,
+                ingest_refused,
             });
         }
         let left = until.saturating_duration_since(tokio::time::Instant::now());
@@ -321,6 +336,7 @@ pub async fn drain(
             return Ok(Drained {
                 jobs,
                 stop: DrainStop::Deadline,
+                ingest_refused,
             });
         }
         match tokio::time::timeout(left, worker.run_once(clock.now_ms())).await {
@@ -328,6 +344,7 @@ pub async fn drain(
                 return Ok(Drained {
                     jobs,
                     stop: DrainStop::Deadline,
+                    ingest_refused,
                 });
             }
             Ok(Ok(Some(_))) => jobs += 1,
@@ -337,11 +354,16 @@ pub async fn drain(
                 return Ok(Drained {
                     jobs,
                     stop: DrainStop::Busy,
+                    ingest_refused,
                 });
             }
             Ok(Ok(None)) => {
                 let stop = idle(worker, clock, until).await?;
-                return Ok(Drained { jobs, stop });
+                return Ok(Drained {
+                    jobs,
+                    stop,
+                    ingest_refused,
+                });
             }
             Ok(Err(e)) => return Err(e),
         }

@@ -331,8 +331,12 @@ impl Store {
     /// a new file always changes.
     pub fn snapshot_version(&self) -> Option<Version> {
         let meta = fs::symlink_metadata(self.dir.join(SNAPSHOT)).ok()?;
-        let generation = fs::read_to_string(self.dir.join(GENERATION))
+        // Same open as the snapshot (D-147): no link, no FIFO, a regular file only. A u64
+        // generation fits in a few dozen bytes; anything else falls back to the file identity.
+        let generation = read_checked(&self.dir.join(GENERATION), 32)
             .ok()
+            .flatten()
+            .and_then(|bytes| String::from_utf8(bytes).ok())
             .and_then(|g| g.trim().parse().ok());
         Some(match generation {
             Some(g) => Version::Generation(g),

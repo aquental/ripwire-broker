@@ -895,6 +895,129 @@ fn finished_calls_and_late_cancels_leave_nothing_behind() {
     );
 }
 
+/// Two in-flight calls with the same tool and arguments are queued by that key (D-092).
+/// Cancelling one id must leave the other free to finish.
+#[test]
+fn cancelling_one_of_two_identical_calls_leaves_the_other_running() {
+    let ws = tempfile::tempdir().unwrap();
+    let bin = tempfile::tempdir().unwrap();
+    let busy = bin.path().join("busy");
+    let release = bin.path().join("release");
+    let launches = bin.path().join("launches");
+    let verbs = common::fake::RIPWIRE_TOOLS
+        .iter()
+        .map(|v| format!("\"{v}\""))
+        .collect::<Vec<_>>()
+        .join(",");
+    let ripwire = bin.path().join("held-ripwire");
+    common::write_executable(
+        &ripwire,
+        format!(
+            r#"#!/usr/bin/env python3
+import json, os, sys, time
+if "--version" in sys.argv:
+    print("ripwire 0.6.4"); sys.exit(0)
+open("{launches}", "a").write("launch\n")
+for line in sys.stdin:
+    msg = json.loads(line)
+    if "id" not in msg:
+        continue
+    if msg.get("method") == "tools/list":
+        result = {{"tools": [{{"name": v, "inputSchema": {{"type": "object"}}}} for v in [{verbs}]]}}
+    else:
+        open("{busy}", "w").close()
+        while not os.path.exists("{release}"):
+            time.sleep(0.02)
+        result = {{"content": [{{"type": "text", "text": "<ctx></ctx>"}}]}}
+    sys.stdout.write(json.dumps({{"jsonrpc": "2.0", "id": msg["id"], "result": result}}) + "\n")
+    sys.stdout.flush()
+"#,
+            launches = launches.display(),
+            busy = busy.display(),
+            release = release.display()
+        ),
+    );
+    let mut broker = Raw::start(&[
+        "--workspace",
+        ws.path().to_str().unwrap(),
+        "--ripwire",
+        ripwire.to_str().unwrap(),
+    ]);
+    let args =
+        json!({"name": "context_for_task", "arguments": {"task": "same task", "mode": "orient"}});
+    broker.request(7, "tools/call", args.clone());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !busy.exists() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the held call never reached ripwire"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    broker.request(8, "tools/call", args);
+    broker.send(json!({
+        "jsonrpc": "2.0",
+        "method": "notifications/cancelled",
+        "params": {"requestId": 7, "reason": "cancel only the first"},
+    }));
+    let mut answers = std::collections::HashMap::new();
+    let wait = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !answers.contains_key(&7) {
+        let left = wait.saturating_duration_since(std::time::Instant::now());
+        let v = broker
+            .lines
+            .recv_timeout(left)
+            .expect("the cancelled id answers");
+        answers.insert(v["id"].as_i64().unwrap_or(-1), v);
+    }
+    assert_eq!(
+        answers[&7]["result"]["structuredContent"]["error"], "cancelled",
+        "{:?}",
+        answers[&7]
+    );
+    std::fs::write(&release, b"go").unwrap();
+    let wait = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !answers.contains_key(&8) {
+        let left = wait.saturating_duration_since(std::time::Instant::now());
+        let v = broker
+            .lines
+            .recv_timeout(left)
+            .expect("the surviving identical call answers");
+        answers.insert(v["id"].as_i64().unwrap_or(-1), v);
+    }
+    assert_eq!(answers[&8]["result"]["isError"], false, "{:?}", answers[&8]);
+    let launched = std::fs::read_to_string(&launches)
+        .unwrap_or_default()
+        .lines()
+        .count();
+    assert_eq!(launched, 1, "identical calls share one upstream process");
+}
+
+#[test]
+fn closing_stdin_ends_the_server() {
+    let ws = tempfile::tempdir().unwrap();
+    let bin = tempfile::tempdir().unwrap();
+    let ripwire = common::slow_ripwire(bin.path());
+    let mut broker = Raw::start(&[
+        "--workspace",
+        ws.path().to_str().unwrap(),
+        "--ripwire",
+        ripwire.to_str().unwrap(),
+    ]);
+    drop(broker.child.stdin.take());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        if broker.child.try_wait().unwrap().is_some() {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the server stayed up after stdin closed"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
 /// Starts the binary with extra environment variables.
 async fn start_broker_with_env(args: Vec<String>, env: &[(&str, &str)]) -> Arc<ClientRuntime> {
     let env = env
@@ -1457,4 +1580,49 @@ fn a_tool_result_carries_the_memory_section_in_its_text() {
         res["structuredContent"], env,
         "the structured content is the envelope, unchanged"
     );
+}
+
+#[test]
+fn an_mcp_error_keeps_its_code_and_does_not_echo_a_private_marker() {
+    let ws = tempfile::tempdir().unwrap();
+    let bin = tempfile::tempdir().unwrap();
+    let ripwire = common::slow_ripwire(bin.path());
+    let mut broker = Raw::start(&[
+        "--workspace",
+        ws.path().to_str().unwrap(),
+        "--ripwire",
+        ripwire.to_str().unwrap(),
+        "--redact-workspace",
+    ]);
+    broker.request(
+        1,
+        "tools/call",
+        json!({"name": "context_for_task", "arguments": {"task": "MARKER-TASK-88", "budget_tokens": 1}}),
+    );
+    let answer = broker
+        .response(1, std::time::Duration::from_secs(5))
+        .expect("invalid budget is answered");
+    let text = answer.to_string();
+    assert_eq!(
+        answer["result"]["structuredContent"]["error"], "invalid_input",
+        "{answer}"
+    );
+    assert!(
+        !text.contains("MARKER-TASK-88"),
+        "the error echoed the task marker: {text}"
+    );
+    broker.request(
+        2,
+        "resources/read",
+        json!({"uri": "ripwire-broker://status"}),
+    );
+    let status = broker
+        .response(2, std::time::Duration::from_secs(5))
+        .unwrap();
+    let status_text = status["result"]["contents"][0]["text"].as_str().unwrap();
+    assert!(
+        status_text.contains("<redacted>") || !status_text.contains(ws.path().to_str().unwrap()),
+        "{status_text}"
+    );
+    assert!(!status_text.contains("MARKER-TASK-88"), "{status_text}");
 }

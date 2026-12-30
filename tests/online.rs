@@ -1693,6 +1693,39 @@ async fn the_status_keeps_the_last_error_category_only() {
     assert_eq!(status["online"]["last_error"], "server");
 }
 
+/// Output matrix, online build: a provider failure keeps its category and never a credential.
+#[tokio::test]
+async fn an_online_failure_keeps_its_limitation_without_a_credential_marker() {
+    let s = online(
+        explore(),
+        FakeClassifier::new().fail_stage(SemanticStage::FileAdmission, ClassifyError::Auth(401)),
+    )
+    .await;
+    let out = json(
+        &s.broker
+            .context_for_task(TaskRequest::new(TASK))
+            .await
+            .unwrap(),
+    );
+    let text = out.to_string();
+    assert!(
+        out["limitations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|l| l["kind"] == "semantic_incomplete"
+                && l["detail"].as_str().unwrap_or("").contains("auth")),
+        "the provider failure stays visible: {out:#}"
+    );
+    assert!(!text.contains("tok-"), "{text}");
+    let status = json(&s.broker.status().await).to_string();
+    assert!(!status.contains("tok-"), "{status}");
+    assert_eq!(
+        json(&s.broker.status().await)["online"]["last_error"],
+        "auth"
+    );
+}
+
 #[tokio::test]
 async fn an_offline_status_has_no_online_block() {
     let ws = workspace();

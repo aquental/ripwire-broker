@@ -959,6 +959,60 @@ fn a_crash_between_the_snapshot_and_its_generation_never_keeps_the_old_version()
     );
 }
 
+/// The generation record is a private file like the snapshot (D-147, D-205 PA-4): a FIFO in
+/// its place must not block the reader, and a link must not be followed.
+#[test]
+fn snapshot_version_does_not_block_on_a_fifo_or_follow_a_generation_link() {
+    let state = tempfile::tempdir().unwrap();
+    let store = Store::new(state.path(), &"g".repeat(64));
+    store.enqueue(&record(1)).unwrap();
+    store.ingest().unwrap();
+    let warm = store.snapshot_version();
+    assert!(warm.is_some());
+
+    let generation = store.dir().join("generation");
+    fs::remove_file(&generation).unwrap();
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&generation)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let fifo_store = store.clone();
+    let unblock = generation.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        let _ = std::fs::OpenOptions::new().write(true).open(unblock);
+    });
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(fifo_store.snapshot_version());
+    });
+    let fifo_version = rx
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .expect("snapshot_version blocked on a FIFO generation");
+    assert!(
+        fifo_version.is_some(),
+        "falls back to the snapshot file identity"
+    );
+    assert_ne!(
+        fifo_version, warm,
+        "the generation record is no longer trusted"
+    );
+
+    fs::remove_file(&generation).unwrap();
+    let planted = state.path().join("planted-generation");
+    fs::write(&planted, b"999").unwrap();
+    std::os::unix::fs::symlink(&planted, &generation).unwrap();
+    let linked = store.snapshot_version();
+    assert_ne!(
+        linked,
+        Some(ripwire_broker::memory::store::Version::Generation(999)),
+        "a generation link is not followed: {linked:?}"
+    );
+}
+
 #[test]
 fn an_ingest_with_nothing_waiting_never_contends_for_the_writer() {
     let state = tempfile::tempdir().unwrap();

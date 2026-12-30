@@ -63,7 +63,7 @@ pub fn notes_reserve() -> u32 {
     // `usize::MAX`. Reserving for unreachable digits would cost items for nothing.
     let widest_note_record = crate::notes::omitted(crate::notes::MAX_GROUPS);
     let widest_next_step = format!(
-        "{} items omitted; call again with a larger budget_tokens (more than {}) or a narrower task",
+        "{} items omitted; call again with a larger budget_tokens (up to {}) or include_test_commands: false or smaller working-tree changes",
         crate::broker::MAX_BUDGET_TOKENS,
         crate::broker::MAX_BUDGET_TOKENS
     );
@@ -214,10 +214,22 @@ fn finish(env: &mut Envelope, mut order: Vec<Added>, total: usize) {
 
 fn next_step(env: &Envelope) -> Option<String> {
     env.budget.truncated.then(|| {
-        format!(
-            "{} items omitted; call again with a larger budget_tokens (more than {}) or a narrower task",
-            env.budget.omitted, env.budget.requested_tokens
-        )
+        let alternative = match env.tool {
+            "context_after_edit" => "fewer files or symbols",
+            "context_before_finish" => {
+                "include_test_commands: false or smaller working-tree changes"
+            }
+            _ => "a narrower task",
+        };
+        if env.budget.requested_tokens >= crate::broker::MAX_BUDGET_TOKENS {
+            format!("{} items omitted; retry with {alternative}", env.budget.omitted)
+        } else {
+            format!(
+                "{} items omitted; call again with a larger budget_tokens (up to {}) or {alternative}",
+                env.budget.omitted,
+                crate::broker::MAX_BUDGET_TOKENS
+            )
+        }
     })
 }
 
