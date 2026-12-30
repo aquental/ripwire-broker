@@ -206,6 +206,7 @@
 | 2026-11-14 19:36 | Verificação final do plano AI-native: o analisador AINE, rodado de novo na ponta da pilha, dá 44 aprovados e 2 reprovados (antes, 26 e 20). Os 18 esperados passam, e os dois de credencial e de humano no caminho seguem reprovados por decisão (D-192). Nenhum item regrediu. O teste instável de `tests/plugin.rs` não se reproduziu em 70 rodadas sob carga | [D-202](#d-202--a-verificação-final-do-plano-ai-native-18-dos-20-itens-passam) |
 | 2026-12-29 02:05 | Removido o `CLAUDE.md` da raiz, que só importava `AGENTS.md`: nenhuma orientação exclusiva a migrar, e o Muse Code 1.5.1 avisava que o arquivo era ignorado pela precedência de `AGENTS.md`. O teste passa a exigir a ausência do redirecionamento | [D-203](#d-203--as-instruções-da-raiz-ficam-só-no-agentsmd) |
 | 2026-12-29 02:49 | O teste de cache de memória verifica a versão do snapshot e a ausência de `memory_cold` após obter uma concessão, sem exigir que a leitura termine em 100 ms | [D-204](#d-204--o-teste-verifica-a-invalidação-do-snapshot) |
+| 2026-12-29 22:52 | Aprovadas as seis decisões (PA-1 a PA-6) que fecham os contratos de `spec/plan/audit.md` antes da implementação: dedup preserva `loc` para documentação e itens anônimos e ordena por prioridade antes da primeira passagem (conciliando o achado 4 com o D-008); supervisor sonda `ps` com prazo individual de 1 s e até 3 falhas consecutivas, vigia monitorado pelo supervisor e pré-checagem de `ps` no launch supervisionado; `memory drain` verifica `remote_slot` para preservar `Busy`, drena jobs prontos mesmo com recusa parcial de ingestão e sai com código 1 quando sobra recusa/erro de ingestão; `snapshot_version` usa `read_checked` fora do mutex `warm` (com `spawn_blocking` decidido por medição); `next_step` respeita o teto de 100.000 e os argumentos reais do schema de cada tool; execução em TDD na branch `fix/rust-audit` cobrindo os cinco achados, a bateria complementar e a matriz de saídas | [D-205](#d-205--contratos-e-decisões-do-plano-de-correção-da-auditoria-rust) |
 
 ---
 
@@ -9860,3 +9861,83 @@ Mantivemos o prazo de 100 ms e o comportamento de produção. Aumentar o prazo
 reduziria a frequência da falha e permitiria que mais recargas passassem dentro
 do prazo. A regressão pode ser verificada incrementando a geração ao gravar a
 concessão e executando `bookkeeping_writes_keep_the_snapshot_warm`.
+
+## D-205 — Contratos e decisões do plano de correção da auditoria Rust
+
+A verificação prévia de [`spec/plan/audit.md`](plan/audit.md) contra os contratos vigentes, o
+código e a suíte encontrou seis pontos em que o plano exigia decisão formal ou colidia com
+decisões anteriores. O mantenedor aprovou as seis recomendações (`PA-1` a `PA-6`) antes do início
+da implementação na branch `fix/rust-audit`:
+
+- **`PA-1` (achado 4 — deduplicação na mesma linha × [D-008](#d-008--deduplicação)):** remover
+  `loc:{path}:{line}` de todos os itens nomeados faria as duas entradas de `docs/auth.md:1` com
+  nomes distintos (`"Authentication decision"` e `"auth"`) na fixture gravada
+  `explore_export_auth.txt` sobreviverem ao dedup, reintroduzindo a duplicação de seções de
+  documentação que o [D-008](#d-008--deduplicação) eliminou e quebrando
+  `the_summary_counts_what_was_found_and_says_so` (`tests/broker.rs:1054`). Além disso, o primeiro
+  `dedup` em `src/broker.rs:1301` corria antes da ordenação por prioridade de `src/budget.rs:116`.
+  **Decidido:** manter `loc:{path}:{line}` para documentação (`kind == "doc"` / `Role::Doc`) e para
+  itens sem símbolo (`symbol.is_none()`), permitindo múltiplos símbolos distintos na mesma linha
+  para código (`kind == "symbol"`), onde um símbolo nomeado também ocupa `loc:{path}:{line}` contra
+  referências anônimas mas não contra outro símbolo de código com nome distinto; e ordenar por
+  prioridade antes do primeiro `dedup` em `src/broker.rs`, mantendo a regra separada de corpo
+  repetido uma única vez.
+- **`PA-2` (achado 1 — supervisão de RSS e indisponibilidade de `ps`):** `RipwireUpstream` lança
+  `__supervise` por `StdioTransport::create_with_server_launch` do `rust-mcp-sdk`, que não expõe
+  código de saída nem `stderr` do filho; qualquer queda vira `Unavailable`, sujeita a um reinício
+  por chamada pelo CA-07 ([D-005](#d-005--timeout-reinício-e-classificação-de-erros),
+  [D-050](#d-050--limite-de-memória-do-ripwire-por-supervisor)). **Decidido:** (1) sondar `ps`
+  com `bounded::output` e prazo individual de **1 s** (intervalo `POLL = 200 ms`), distinguindo
+  filho encerrado, amostra válida e erro de observação, tolerando até **3 erros consecutivos** e
+  zerando a contagem após amostra válida; (2) `supervise::run` retém o `Child` de `__watch` e
+  monitora vigia e filho em conjunto: se o vigia sair com falha persistente de observação (ou
+  terminar inesperadamente com o filho ainda vivo), o supervisor escreve diagnóstico no `stderr`,
+  encerra e recolhe o filho (`kill` + `wait`) e sai com código não zero; (3) quando
+  `--ripwire-max-rss-mb` estiver ativo, `RipwireUpstream` valida uma sonda de `ps` antes de subir
+  o transporte, falhando fechado com `Unavailable` claro sem lançar nem reiniciar `ripwire` em vão
+  quando `ps` estiver permanentemente indisponível.
+- **`PA-3` (achado 2 — `memory drain` e resultado da ingestão):** `store.ingest()` antes de
+  `store.remote_slot()` devolveria `Refusal::Locked` quando um `serve --memory` vivo segurasse o
+  slot remoto e o lock de escrita ao mesmo tempo, mascarando `DrainStop::Busy`
+  ([D-150](#d-150--achados-baixos-da-memória-primeira-parte)); e o `ripwire-eval` roda
+  `memory drain --online` em laço parando no primeiro status não zero. **Decidido:** verificar
+  `remote_slot()` antes (e rechecar se `ingest()` devolver `Refusal::Locked`) para preservar a
+  precedência de `Busy`; drenar os jobs prontos já presentes no snapshot mesmo quando `ingest()`
+  tiver recusa parcial (`Ingested.refused`), expondo a recusa em `Drained`; e, na CLI
+  `memory drain --online`, sair com código `1` e diagnóstico no `stderr` quando restar erro ou
+  recusa parcial de ingestão após processar os jobs elegíveis (preservando `2` para erro de uso,
+  credencial, `Busy` e `Suspended`).
+- **`PA-4` (achado 3 — leitura de versão do snapshot no `Recall`):** `Store::snapshot_version()`
+  lia `generation` com `fs::read_to_string` (sem `O_NOFOLLOW | O_NONBLOCK`, ao contrário de
+  `read_checked` no [D-147](#d-147--achados-baixos-da-cli-dos-hooks-e-do-estado)) mantendo o
+  `std::sync::Mutex` de `warm` na thread assíncrona. **Decidido:** trocar a leitura de `generation`
+  por `read_checked` fora do mutex `warm`, medir a latência aquecida com e sem `spawn_blocking` e
+  adotar a consulta fora da thread assíncrona descontando o tempo do prazo da leitura, preservando
+  carregamento compartilhado, invalidação e revalidação final ([D-204](#d-204--o-teste-verifica-a-invalidação-do-snapshot)).
+- **`PA-5` (achado 5 — `budget.next_step` no teto e por schema da tool):** `next_step` sugeria
+  sempre `budget_tokens` acima do pedido (inválido em `MAX_BUDGET_TOKENS = 100_000`,
+  [D-099](#d-099--teto-aplicado-no-budget_tokens-e-shaping-do-envelope-em-tempo-linear)) e sugeria
+  `"a narrower task"` nas três tools, embora `context_after_edit` receba `files`/`symbols` e
+  `context_before_finish` não tenha argumento de escopo no schema MCP. **Decidido:** abaixo do
+  teto, limitar a sugestão de `budget_tokens` a `up to 100000` combinada à alternativa compatível
+  com o schema de `env.tool` (`a narrower task` em `context_for_task`; `fewer files or symbols` em
+  `context_after_edit`; `include_test_commands: false or smaller working-tree changes` em
+  `context_before_finish`); no teto, sugerir apenas a alternativa da tool; ajustar
+  `budget::notes_reserve()` à maior mensagem alcançável em `context_for_task`.
+- **`PA-6` (escopo e método):** implementar em TDD estrito pela costura pública em `tests/` com
+  prova por mutação e um commit por etapa na branch `fix/rust-audit`, na ordem dos cinco achados
+  (1 → 2 → 3 → 4 → 5), seguidos pela bateria complementar de contratos/concorrência e pela matriz
+  transversal `Padrão × Online` das seis saídas, fechando com `scripts/check.sh` e registro final
+  das evidências em `spec/plan/audit.md`.
+
+**Alternativas recusadas.** Remover `loc` de toda entrada nomeada (quebra o D-008); retornar erro
+imediato de `ingest()` em `drain` antes de checar `remote_slot()` ou antes de drenar jobs prontos
+(mascara `Busy` e impede esvaziar capacidade); recomendar argumentos fora do schema MCP em
+`context_after_edit` e `context_before_finish`.
+
+**Como é testado.** A conformidade desta entrada e do índice é verificada por
+`cargo nextest run --locked --test skills --test agents_md`; cada item `PA-1` a `PA-6` ganha seus
+próprios testes vermelhos em `tests/` nos commits seguintes.
+
+**Pendências.** Execução das etapas 1 a 5, bateria complementar, matriz de saídas e portões finais
+nesta branch; push e abertura de PR ficam com o mantenedor ([D-192](#d-192--credencial-do-agente-risco-aceito)).
