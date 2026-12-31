@@ -40,9 +40,9 @@ pub enum JevProvider {
     Cloudflare,
 }
 
-/// What Workers AI accepts as `model`, in the body and in the URL: any other name is refused
-/// there (error 5006), a Jev name included.
-const CLOUDFLARE_MODELS: [&str; 2] = ["clef", "clef-flash"];
+const CLOUDFLARE_DEFAULT: &str = "clef-2";
+/// Model names supported by the broker in both the Workers AI path and the request body.
+const CLOUDFLARE_MODELS: [&str; 3] = [CLOUDFLARE_DEFAULT, "clef", "clef-flash"];
 
 impl JevProvider {
     /// The value of `--jev-provider`.
@@ -68,12 +68,11 @@ impl JevProvider {
         }
     }
 
-    /// The model when no `--jev-model` is given. Pinned for TypeSafe; Cloudflare has no versions
-    /// in its names, and the smaller model is the one closer to Jev's price.
+    /// The provider's default when the caller omits `--jev-model`.
     pub fn default_model(self) -> &'static str {
         match self {
             Self::TypeSafe => DEFAULT_MODEL,
-            Self::Cloudflare => "clef-flash",
+            Self::Cloudflare => CLOUDFLARE_DEFAULT,
         }
     }
 
@@ -105,7 +104,9 @@ impl JevProvider {
             return Err("--jev-account-id takes letters and digits only".into());
         }
         if !CLOUDFLARE_MODELS.contains(&model) {
-            return Err("--jev-provider cloudflare: --jev-model takes clef or clef-flash".into());
+            return Err(
+                "--jev-provider cloudflare: --jev-model takes clef-2, clef or clef-flash".into(),
+            );
         }
         Ok(format!(
             "/client/v4/accounts/{account}/ai/run/@cf/cloudflare/{model}"

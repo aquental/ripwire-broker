@@ -209,6 +209,7 @@
 | 2026-12-29 22:52 | Aprovadas as seis decisões (PA-1 a PA-6) que fecham os contratos de `spec/plan/audit.md` antes da implementação: dedup preserva `loc` para documentação e itens anônimos e ordena por prioridade antes da primeira passagem (conciliando o achado 4 com o D-008); supervisor sonda `ps` com prazo individual de 1 s e até 3 falhas consecutivas, vigia monitorado pelo supervisor e pré-checagem de `ps` no launch supervisionado; `memory drain` verifica `remote_slot` para preservar `Busy`, drena jobs prontos mesmo com recusa parcial de ingestão e sai com código 1 quando sobra recusa/erro de ingestão; `snapshot_version` usa `read_checked` fora do mutex `warm` (com `spawn_blocking` decidido por medição); `next_step` respeita o teto de 100.000 e os argumentos reais do schema de cada tool; execução em TDD na branch `fix/rust-audit` cobrindo os cinco achados, a bateria complementar e a matriz de saídas | [D-205](#d-205--contratos-e-decisões-do-plano-de-correção-da-auditoria-rust) |
 | 2026-12-29 23:40 | A leitura aquecida de `snapshot_version` fica na thread assíncrona, fora do mutex `warm`, depois de `read_checked`: 5 000 chamadas levaram 24,9 µs síncronas e 34,6 µs com `spawn_blocking`, e o FIFO deixou de bloquear o runtime. `cargo audit` 0.23.0 (1711 avisos, 2026-12-29) achou RUSTSEC-2026-0523/0524/0538/0592 no lockfile e o aviso unsound de `rustix` 1.1.5; a correção dessas crates fica para o mantenedor | [D-206](#d-206--a-versão-do-snapshot-não-sai-da-thread-assíncrona-depois-da-medição) |
 | 2026-12-31 18:46 | O padrão da TypeSafe passa a `jev-1.16.0` para alinhar a execução ao README. A gravação histórica mantém o modelo usado na coleta. | [D-207](#d-207--o-modelo-padrão-da-typesafe-passa-a-jev-1160) |
+| 2026-12-31 19:07 | O broker usa `clef-2` por padrão na Cloudflare e mantém `clef` e `clef-flash` para configurações explícitas. | [D-208](#d-208--o-clef-2-passa-a-ser-o-padrão-da-cloudflare) |
 
 ---
 
@@ -9984,3 +9985,19 @@ explícita. O padrão da Cloudflare permanece `clef-flash`.
 Os testes locais conferem o modelo na CLI, no status MCP e na avaliação. A gravação
 `tests/fixtures/jev/live_v1.json` mantém `jev-1.13.0` para preservar a origem dos dados.
 A validação ao vivo da nova versão depende de autorização do mantenedor.
+
+## D-208 — O Clef 2 passa a ser o padrão da Cloudflare
+
+A pedido do mantenedor, `--jev-provider cloudflare` sem modelo explícito escolhe
+`clef-2`. O [anúncio da Cloudflare](https://developers.cloudflare.com/changelog/post/2026-12-11-clef-2-workers-ai/)
+confirma a segunda geração e o mesmo protocolo System One. A TypeSafe continua
+como provider padrão com `jev-1.16.0`.
+
+Não substituímos escolhas explícitas. O Clef 2 custa US$ 0,24 por milhão de tokens
+de entrada, contra US$ 0,038 do padrão anterior. Quem precisa manter a tarifa pode
+usar `--jev-model clef-flash`. O modelo `clef` também continua aceito.
+
+O teste da CLI falhou com o padrão anterior. Os testes da CLI, do status MCP e
+do cliente HTTP local verificam a escolha, o caminho e o corpo da requisição.
+A medição anterior não avalia o Clef 2. Uma chamada real depende de autorização
+do mantenedor.

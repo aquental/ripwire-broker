@@ -945,7 +945,7 @@ async fn the_log_shows_each_call_sent_received_and_timed_without_the_key() {
 use ripwire_broker::online::JevProvider;
 
 /// What Workers AI answers over REST: Cloudflare's v4 envelope around the `systemone` body.
-const CF_OK: &str = r#"{"result":{"model":"clef-flash","answers":{"q0":{"type":"noul","noul":0.81},"q1":{"type":"noul","noul":0.03}},"usage":{"input_tokens":10,"output_tokens":0}},"success":true,"errors":[],"messages":[]}"#;
+const CF_OK: &str = r#"{"result":{"model":"clef-2","answers":{"q0":{"type":"noul","noul":0.81},"q1":{"type":"noul","noul":0.03}},"usage":{"input_tokens":10,"output_tokens":0}},"success":true,"errors":[],"messages":[]}"#;
 
 fn cloudflare(port: u16) -> JevClient {
     let key = Credential::from_env_value(Some("tok-123")).unwrap();
@@ -955,7 +955,7 @@ fn cloudflare(port: u16) -> JevClient {
         JevProvider::Cloudflare,
         Some("abc123"),
         key,
-        "clef-flash",
+        "clef-2",
         timeout,
     )
     .unwrap()
@@ -963,7 +963,7 @@ fn cloudflare(port: u16) -> JevClient {
 
 fn clef_request() -> JevRequest {
     let mut req = request();
-    req.model = "clef-flash".into();
+    req.model = "clef-2".into();
     req
 }
 
@@ -978,10 +978,10 @@ async fn a_cloudflare_envelope_is_unwrapped_before_the_answers() {
 
 #[tokio::test]
 async fn the_memory_path_unwraps_the_cloudflare_envelope_too() {
-    let body = r#"{"result":{"model":"clef-flash","answers":{"q0":{"type":"noul","noul":0.9},"q1":{"type":"noul","noul":0.1}}},"success":true,"errors":[],"messages":[]}"#;
+    let body = r#"{"result":{"model":"clef-2","answers":{"q0":{"type":"noul","noul":0.9},"q1":{"type":"noul","noul":0.1}}},"success":true,"errors":[],"messages":[]}"#;
     let f = fixture(vec![json(200, body)]).await;
     let mut req = memory_request();
-    req.model = "clef-flash".into();
+    req.model = "clef-2".into();
 
     let got = cloudflare(f.port).decide(&req).await;
 
@@ -1020,7 +1020,7 @@ async fn a_cloudflare_refusal_is_invalid_with_its_errors() {
 
 #[tokio::test]
 async fn a_cloudflare_answer_without_the_envelope_is_still_accepted() {
-    let bare = r#"{"model":"clef-flash","answers":{"q0":{"type":"noul","noul":0.81},"q1":{"type":"noul","noul":0.03}}}"#;
+    let bare = r#"{"model":"clef-2","answers":{"q0":{"type":"noul","noul":0.81},"q1":{"type":"noul","noul":0.03}}}"#;
     let f = fixture(vec![json(200, bare)]).await;
 
     let answers = cloudflare(f.port).classify(&clef_request()).await;
@@ -1031,7 +1031,7 @@ async fn a_cloudflare_answer_without_the_envelope_is_still_accepted() {
 /// The envelope is opened, never re-serialized: the parser still sees a question answered twice.
 #[tokio::test]
 async fn a_question_answered_twice_inside_the_envelope_is_still_seen() {
-    let twice = r#"{"result":{"model":"clef-flash","answers":{"q0":{"type":"noul","noul":0.1},"q0":{"type":"noul","noul":0.9}}},"success":true,"errors":[],"messages":[]}"#;
+    let twice = r#"{"result":{"model":"clef-2","answers":{"q0":{"type":"noul","noul":0.1},"q0":{"type":"noul","noul":0.9}}},"success":true,"errors":[],"messages":[]}"#;
     let f = fixture(vec![json(200, twice)]).await;
 
     let answers = cloudflare(f.port).classify(&clef_request()).await;
@@ -1085,7 +1085,7 @@ async fn the_cloudflare_client_posts_to_the_run_path_of_its_account_and_model() 
     let seen = f.seen.lock().unwrap().clone();
     assert!(
         seen[0].head.starts_with(
-            "POST /client/v4/accounts/abc123/ai/run/@cf/cloudflare/clef-flash HTTP/1.1\r\n"
+            "POST /client/v4/accounts/abc123/ai/run/@cf/cloudflare/clef-2 HTTP/1.1\r\n"
         ),
         "{}",
         seen[0].head
@@ -1167,7 +1167,7 @@ async fn the_log_redacts_the_cloudflare_account() {
     let port = f.port;
     assert!(
         text.contains(&format!(
-            "POST http://127.0.0.1:{port}/client/v4/accounts/[redacted]/ai/run/@cf/cloudflare/clef-flash\n"
+            "POST http://127.0.0.1:{port}/client/v4/accounts/[redacted]/ai/run/@cf/cloudflare/clef-2\n"
         )),
         "{text}"
     );
