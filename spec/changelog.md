@@ -208,6 +208,7 @@
 | 2026-12-29 02:49 | O teste de cache de memória verifica a versão do snapshot e a ausência de `memory_cold` após obter uma concessão, sem exigir que a leitura termine em 100 ms | [D-204](#d-204--o-teste-verifica-a-invalidação-do-snapshot) |
 | 2026-12-29 22:52 | Aprovadas as seis decisões (PA-1 a PA-6) que fecham os contratos de `spec/plan/audit.md` antes da implementação: dedup preserva `loc` para documentação e itens anônimos e ordena por prioridade antes da primeira passagem (conciliando o achado 4 com o D-008); supervisor sonda `ps` com prazo individual de 1 s e até 3 falhas consecutivas, vigia monitorado pelo supervisor e pré-checagem de `ps` no launch supervisionado; `memory drain` verifica `remote_slot` para preservar `Busy`, drena jobs prontos mesmo com recusa parcial de ingestão e sai com código 1 quando sobra recusa/erro de ingestão; `snapshot_version` usa `read_checked` fora do mutex `warm` (com `spawn_blocking` decidido por medição); `next_step` respeita o teto de 100.000 e os argumentos reais do schema de cada tool; execução em TDD na branch `fix/rust-audit` cobrindo os cinco achados, a bateria complementar e a matriz de saídas | [D-205](#d-205--contratos-e-decisões-do-plano-de-correção-da-auditoria-rust) |
 | 2026-12-29 23:40 | A leitura aquecida de `snapshot_version` fica na thread assíncrona, fora do mutex `warm`, depois de `read_checked`: 5 000 chamadas levaram 24,9 µs síncronas e 34,6 µs com `spawn_blocking`, e o FIFO deixou de bloquear o runtime. `cargo audit` 0.23.0 (1711 avisos, 2026-12-29) achou RUSTSEC-2026-0523/0524/0538/0592 no lockfile e o aviso unsound de `rustix` 1.1.5; a correção dessas crates fica para o mantenedor | [D-206](#d-206--a-versão-do-snapshot-não-sai-da-thread-assíncrona-depois-da-medição) |
+| 2026-12-31 18:46 | O padrão da TypeSafe passa a `jev-1.16.0` para alinhar a execução ao README. A gravação histórica mantém o modelo usado na coleta. | [D-207](#d-207--o-modelo-padrão-da-typesafe-passa-a-jev-1160) |
 
 ---
 
@@ -9972,3 +9973,14 @@ aviso unsound RUSTSEC-2026-0486 (`rustix` 1.1.5, `xattr`; o crate não chama `xa
 Atualizar essas crates fica com o mantenedor. Os alvos `plugin` e `secrets` de
 `scripts/check.sh` não rodaram nesta rodada. Push e PR continuam com o mantenedor
 ([D-192](#d-192--credencial-do-agente-risco-aceito)).
+
+## D-207 — O modelo padrão da TypeSafe passa a jev-1.16.0
+
+O mantenedor atualizou o README para `jev-1.16.0`. Mudar só o guia deixaria a CLI
+em `jev-1.13.0`, como mostrou o teste `online_flags_parse_and_default_to_the_pinned_model`
+antes da troca da constante. O padrão continua fixo e `--jev-model` permite a escolha
+explícita. O padrão da Cloudflare permanece `clef-flash`.
+
+Os testes locais conferem o modelo na CLI, no status MCP e na avaliação. A gravação
+`tests/fixtures/jev/live_v1.json` mantém `jev-1.13.0` para preservar a origem dos dados.
+A validação ao vivo da nova versão depende de autorização do mantenedor.

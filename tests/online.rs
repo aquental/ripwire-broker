@@ -119,7 +119,7 @@ async fn the_classifier_runs_on_explore_routes() {
     let o = &out["provenance"]["online"];
     assert_eq!(o["enabled"], true);
     assert_eq!(o["provider"], "typesafe");
-    assert_eq!(o["model"], "jev-1.13.0");
+    assert_eq!(o["model"], "jev-1.16.0");
     assert_eq!(o["discovery"], "complete");
     assert_eq!(o["incomplete"], false);
     assert_eq!(
@@ -284,7 +284,7 @@ async fn a_symbol_found_by_both_is_one_item_with_two_provenances() {
     assert_eq!(sem["state"], "selected_source");
     assert_eq!(sem["probability"], 0.83);
     assert_eq!(sem["threshold"], 0.5);
-    assert_eq!(sem["model"], "jev-1.13.0");
+    assert_eq!(sem["model"], "jev-1.16.0");
     assert_eq!(sem["lines"], serde_json::json!([5, 10]));
     assert!(sem["content_hash"].as_str().unwrap().starts_with("sha256:"));
     assert!(
@@ -1497,7 +1497,7 @@ async fn the_status_reports_online_health_without_content() {
     let o = &status["online"];
     assert_eq!(o["enabled"], true);
     assert_eq!(o["provider"], "typesafe");
-    assert_eq!(o["model"], "jev-1.13.0");
+    assert_eq!(o["model"], "jev-1.16.0");
     assert_eq!(o["endpoint_host"], "api.typesafe.ai");
     assert_eq!(o["max_in_flight"], 4);
     assert_eq!(o["request_limit"], 24);
@@ -1830,7 +1830,7 @@ async fn the_jev_probe_sends_one_synthetic_request_and_no_workspace_bytes() {
     assert_eq!(check.name, "jev_probe");
     assert_eq!(check.status, Outcome::Ok, "{}", check.detail);
     assert!(
-        check.detail.contains("jev-1.13.0") && check.detail.contains("ms"),
+        check.detail.contains("jev-1.16.0") && check.detail.contains("ms"),
         "{}",
         check.detail
     );
