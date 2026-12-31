@@ -1,8 +1,7 @@
 # ripwire-broker
 
-A local MCP server that turns [Ripwire](https://github.com/redhat-et/ripwire)'s wide surface
-(33 verbs) into three task-moment tools with a token budget, deduplication, provenance and
-preserved limitations. It is local, offline and read-only by default. An optional
+A local MCP server that gives coding agents three tools for working with
+[Ripwire](https://github.com/redhat-et/ripwire). It is offline and read-only by default. An optional
 [online mode](#online-mode-optional) adds a remote semantic classifier to `context_for_task`,
 only when the process is started with `--online`. Specification:
 [`spec/ripwire-broker-mcp.md`](spec/ripwire-broker-mcp.md). Decision log:
@@ -11,6 +10,48 @@ only when the process is started with `--online`. Specification:
 ```text
 agent ⇄ stdio ⇄ ripwire-broker ⇄ stdio ⇄ ripwire <workspace> --mcp
 ```
+
+## What ripwire-broker adds
+
+Suppose you're changing the signature of `parse_config`. Which callers need updating?
+Which tests exercise them? Did you miss a related change?
+[Ripwire](https://github.com/redhat-et/ripwire#what-it-answers) builds a ranked call graph
+and analyzes your edits. **ripwire-broker** picks the queries for each stage of the task
+and combines the results into one reply per call.
+
+The arrows show how the agent gets its context. **Gold** marks what the broker adds.
+
+```mermaid
+flowchart TD
+    subgraph upstream["Ripwire"]
+        repo["Source code and local changes"]
+        repo --> map["Rank symbols and trace calls"]
+        repo --> impact["Find affected callers and tests"]
+        repo --> review["Flag regressions and missed changes"]
+    end
+    subgraph broker["ripwire-broker"]
+        task["context_for_task"]
+        edit["context_after_edit"]
+        finish["context_before_finish"]
+        task & edit & finish --> shape["Keep sources and caveats · Remove repeats · Fit the token budget"]
+    end
+    map --> task
+    impact --> edit
+    review --> finish
+    shape --> agent["Coding agent"]
+    classDef gold fill:#FFD700,stroke:#946200,color:#201600,stroke-width:2px
+    class task,edit,finish,shape gold
+```
+
+| Broker module | How it helps with `parse_config` |
+| --- | --- |
+| [Router](src/router.rs) and [broker](src/broker.rs) | Start with the task in plain English. The broker selects Ripwire queries, then checks the impact of your edits and reports any outstanding risks before you finish. |
+| [Normalization](src/normalize.rs) | Trace a suggested test back to the query that found it and see where the analysis had limited coverage. |
+| [Deduplication](src/dedup.rs) and [session tracking](src/session.rs) | If several queries return the same caller, the agent can see its body once and get a short reference on later calls. |
+| [Token budgeting](src/budget.rs) | Keep high-priority findings in view when the caller list is long. The reply reports how many entries were cut to fit the estimated token budget. |
+
+[Connect your agent](#install-and-connect), then [try the three calls](#use-the-three-tools)
+on a change in your own repository. All three work offline.
 
 ## Instructions for coding agents and harnesses
 
