@@ -1208,7 +1208,7 @@ async fn an_online_server_says_so_in_its_status_without_the_credential() {
 
     assert_eq!(st["offline"], false, "{st}");
     assert_eq!(st["online"]["enabled"], true);
-    assert_eq!(st["online"]["model"], "jev-1.13.0");
+    assert_eq!(st["online"]["model"], "jev-1.16.0");
     assert_eq!(st["online"]["endpoint_host"], "api.typesafe.ai");
     assert_eq!(st["online"]["provider"], "typesafe");
     assert!(!st.to_string().contains("tok-e2e-secret"));

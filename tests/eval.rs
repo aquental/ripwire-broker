@@ -1627,7 +1627,7 @@ fn the_report_separates_ingestion_retrieval_and_agent_latency_and_records_versio
         serde_json::from_str(&std::fs::read_to_string(out.join("versions.json")).unwrap()).unwrap();
     let broker = format!("ripwire-broker {}", env!("CARGO_PKG_VERSION"));
     assert_eq!(versions["ripwire_broker"], broker.as_str());
-    assert_eq!(versions["jev_model"], "jev-1.13.0");
+    assert_eq!(versions["jev_model"], "jev-1.16.0");
     assert_eq!(versions["summarizer"], "none");
     assert!(versions["ripwire"].is_string(), "{versions}");
     assert_eq!(

@@ -25,7 +25,7 @@ pub mod scheduler;
 pub use coordinator::{OnlineConfig, OnlineEngine};
 
 /// The pinned model when no `--jev-model` is given.
-pub const DEFAULT_MODEL: &str = "jev-1.13.0";
+pub const DEFAULT_MODEL: &str = "jev-1.16.0";
 /// How long one request to the provider may take when no `--jev-timeout-ms` is given.
 pub const DEFAULT_TIMEOUT_MS: u64 = 15_000;
 /// Requests in flight at once when no `--jev-max-in-flight` is given (RF-ONLINE-08).

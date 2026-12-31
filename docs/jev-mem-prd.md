@@ -2,7 +2,7 @@
 
 **Versão:** 0.5 · **Data:** 2026-10-10 · **Status:** proposta revisada, reconciliada com o estudo e com as decisões do mantenedor (D-135); implementada nas Fases 0 a 5 do [plano](../spec/plan/jev-mem-plan.md) (D-136 a D-142, com as correções da auditoria nos D-143 e D-144), **experimental**: o texto enriquecido das observações (§5.2, `memory-observation/v2`, T3.12) está implementado e sozinho não é entregue (D-172); a nota do agente na conclusão (§5.2, T3.13, D-173) é o que a leitura entrega; faltam a validação nos hosts (T3.11), a rodada da avaliação (T5.3) e o fechamento (Fase 6).  
 **Base do broker:** `3b60a1b29252485bc43a3e2b0ee914203dde9211`, pacote `0.1.0`.  
-**Implementação:** Rust; System One remoto Jev `jev-1.13.0`; System Two é o agente do host, com sumarizador local opcional para notas derivadas.
+**Implementação:** Rust; System One remoto Jev `jev-1.16.0`; System Two é o agente do host, com sumarizador local opcional para notas derivadas.
 
 ## 1. Escopo e condição documental
 
@@ -102,7 +102,7 @@ Versões resolvidas vêm de [Cargo.lock](../Cargo.lock), não de suposição sob
 | libc | `0.2.189` | Flags de abertura segura já usadas no projeto |
 | unicode-width | `0.2.2` | Statusline existente; não armazenar memória no snapshot visual |
 | reqwest / secrecy | `0.12.28` / `0.10.3` | HTTP e credencial, exclusivamente na feature `online` |
-| Jev / API | `jev-1.13.0`; `/v1/systemone`; OpenAPI consultado `0.2.0` | Nouls e Choice; preservar pin, sem alias móvel |
+| Jev / API | `jev-1.16.0`; `/v1/systemone`; OpenAPI consultado `0.2.0` | Nouls e Choice; preservar pin, sem alias móvel |
 | tempfile / proptest / h2 | `3.27.0` / `1.11.0` / `0.4.19` | Fixtures, propriedades e testes locais do protocolo |
 | ripwire-eval | binário do mesmo pacote/commit | Estender os braços e a instrumentação existentes |
 | Sumarizador | `--summarizer-cmd`, versão capturada por `--summarizer-version-cmd` | Reutilizar execução sem shell; nenhum modelo gerativo obrigatório |

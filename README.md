@@ -377,7 +377,7 @@ ripwire-broker --workspace /repo \
 
 Off unless the server process starts with `--online`
 ([PRD §23](spec/ripwire-broker-mcp.md#23-adaptador-opcional---online)). A remote semantic classifier
-(TypeSafe `jev-1.13.0`, or Cloudflare's Clef with `--jev-provider cloudflare`) then rates, in `context_for_task`, the files ripwire ranked and their
+(TypeSafe `jev-1.16.0`, or Cloudflare's Clef with `--jev-provider cloudflare`) then rates, in `context_for_task`, the files ripwire ranked and their
 direct siblings, and the broker merges its probabilities with ripwire's facts. Nothing else
 changes: no new tool, and `context_after_edit`, `context_before_finish`, hooks and `prompt`
 stay offline.
@@ -403,7 +403,7 @@ same; only the transport differs. The default is `typesafe`, and nothing changes
 | Endpoint | `https://api.typesafe.ai/v1/systemone` | `https://api.cloudflare.com/client/v4/accounts/<ID>/ai/run/@cf/cloudflare/<MODEL>` |
 | `RIPWIRE_BROKER_JEV_API_KEY` holds | a TypeSafe API key | a Cloudflare API token with Workers AI Read and Edit |
 | Also needs | nothing | `--jev-account-id ID` |
-| `--jev-model` | `jev-1.13.0` (pinned default) | `clef-flash` (default) or `clef`; any other name is refused at startup |
+| `--jev-model` | `jev-1.16.0` (pinned default) | `clef-flash` (default) or `clef`; any other name is refused at startup |
 | Answer | `{model, answers, usage}` | the same inside `{success, errors, messages, result}`, opened by the client |
 | Questions a request | 128 | 64, so the same files may take more requests |
 | Context window | — | `clef` 65,536 tokens; `clef-flash` 24,576 on its model page (64K in the launch changelog) |
@@ -449,37 +449,38 @@ whitespace inside is never sent either, and shows `[jev: invalid key]`, as does 
 (401/403, expired or badly pasted) until a call succeeds. Memory jobs wait, as for a refused key.
 
 **`--log`** writes every exchange with Jev to `jev.log` in the state dir (the path is printed on
-stderr at start): one block per call, separated by rules, with the request (`enviado`) and the
-answer (`recebido`, with the HTTP status) as pretty-printed JSON, and the time between sending and
-the last byte read (`duração`). The file is private (0600) and only grows; delete it when done. It
+stderr at start): one block per call, separated by rules, with the request and the
+response (including the HTTP status) as pretty-printed JSON, and the time between sending and
+the last byte read. The file is private (0600) and only grows; delete it when done. It
 holds the source sent to the classifier. The key is never in it: the `Authorization` header is
 written as `Bearer [redacted]`, and an echo of the key in an answer is replaced. With Cloudflare
 the account id is hidden the same way: the URL is written `accounts/[redacted]/`. It is not a
 credential, but it names the tenant and this file is made to be read and pasted.
+The example below translates the log headings from Portuguese.
 
 ```text
 ════════════════════════════════════════════════════════════════════════
 Jev call #1 · 2026-10-06 18:52:01 UTC · discovery
 ════════════════════════════════════════════════════════════════════════
 
-── enviado ─────────────────────────────────────────────────────────────
+── request ─────────────────────────────────────────────────────────────
 POST https://api.typesafe.ai/v1/systemone
 Authorization: Bearer [redacted]
 Content-Type: application/json
 
 {
-  "model": "jev-1.13.0",
+  "model": "jev-1.16.0",
   ...
 }
 
-── recebido ────────────────────────────────────────────────────────────
+── response ────────────────────────────────────────────────────────────
 HTTP 200
 
 {
   "answers": { ... }
 }
 
-── duração ─────────────────────────────────────────────────────────────
+── elapsed ─────────────────────────────────────────────────────────────
 812 ms
 ```
 
@@ -529,10 +530,11 @@ validated in real hosts (T3.11) and measured (T5.3).
 outcome as the broker saw it, the files in scope with the SHA-256 of their bytes, and the names
 of the analyses. It also holds, by name alone, what the analysis found
 (`memory-observation/v2`): the symbols in scope that ripwire resolved, the callers and dependents
-the answer carries, the tests it points to, and the kind of each risk with its count. For example `Evento: análise após edição. Escopo: src/auth.py. Símbolos:
-TOKEN_TTL_SECONDS, validate_token (src/auth.py). Dependentes: test_valid (tests/test_auth.py).
-Testes ligados: tests/test_auth.py. Riscos: hotspot. Resultado: análise concluída; execução de
-testes desconhecida. Evidência: situational_awareness, edit_check.` A list with nothing in it is
+the answer carries, the tests it points to, and the kind of each risk with its count. Example translated from Portuguese:
+`Event: post-edit analysis. Scope: src/auth.py. Symbols:
+TOKEN_TTL_SECONDS, validate_token (src/auth.py). Dependents: test_valid (tests/test_auth.py).
+Related tests: tests/test_auth.py. Risks: hotspot. Result: analysis complete.
+Test execution unknown. Evidence: situational_awareness, edit_check.` A list with nothing in it is
 not written. It never holds a signature,
 a body, a value, a diff, the message of a risk, a limitation, the answer's summary or the
 task's text, and a symbol the host named that ripwire did not resolve stays out. At most 16
@@ -844,14 +846,15 @@ Claude Code can run a command to draw its status bar. `ripwire-broker statusline
 sends on stdin, adds what the hooks last published for the session and what a live online `serve` of the
 workspace published, and prints **one line**
 ([PRD §24](spec/ripwire-broker-mcp.md#24-barra-de-status-do-claude-code)). It never starts ripwire, never
-connects to the broker and never creates a file.
+connects to the broker and never creates a file. The examples and labels below are translated
+from Portuguese.
 
 ```text
-rw-brkr · Sonnet 4.6 hig · ctx 32% · hooks on · última: atenção · inj 7 · não reenviados 18
-rw-brkr · Opus 4.6 max · ctx 71% · hooks off · inj 7 · não reenviados 18
-rw-brkr · Sonnet 4.6 mid · ctx 12% · hooks sem dados
-rw-brkr · Sonnet 4.6 low · ctx 45% · hooks on · última: erro
-rw-brkr · Sonnet 4.6 hig · ctx 32% · hooks on · inj 7 · não reenviados 18 · [jev:3] · [mem: retr 1, stor 2] · (online)
+rw-brkr · Sonnet 4.6 hig · ctx 32% · hooks on · last: attention · inj 7 · not resent 18
+rw-brkr · Opus 4.6 max · ctx 71% · hooks off · inj 7 · not resent 18
+rw-brkr · Sonnet 4.6 mid · ctx 12% · hooks no data
+rw-brkr · Sonnet 4.6 low · ctx 45% · hooks on · last: error
+rw-brkr · Sonnet 4.6 hig · ctx 32% · hooks on · inj 7 · not resent 18 · [jev:3] · [mem: retr 1, stor 2] · (online)
 ```
 
 | Segment | Meaning |
@@ -860,11 +863,11 @@ rw-brkr · Sonnet 4.6 hig · ctx 32% · hooks on · inj 7 · não reenviados 18 
 | `Sonnet 4.6 hig` | Model name, version and effort (`low`, `mid`, `hig`, `xtr`, `max`) from the host; any other effort is omitted |
 | `ctx 32%` | Context window used, from the host. With `--color always` it is grey below 40, white below 60, yellow up to 80, red above |
 | `hooks on` / `hooks off` | `off` means the automatic context is paused (`#ripwire-off`); MCP is not affected. With `--color always`, `off` is red and `on` light blue |
-| `última: pronta\|atenção\|incerta\|erro` | Outcome of the last analysis, shown as "last", never as current health. `pronta` does not certify the code |
+| `last: ready\|attention\|unknown\|error` | Outcome of the last analysis, shown as "last", never as current health. `ready` does not certify the code |
 | `inj 7` | Injections and blocks the hooks counted in this session |
-| `não reenviados 18` | Logical items not resent because the session already had them (not tokens, not Anthropic prompt-cache hits) |
-| `hooks sem dados` | No projection for this session |
-| `hooks sem sessão` | The host input has no `session_id`, so no projection can be looked up |
+| `not resent 18` | Logical items not resent because the session already had them (not tokens, not Anthropic prompt-cache hits) |
+| `hooks no data` | No projection for this session |
+| `hooks no session` | The host input has no `session_id`, so no projection can be looked up |
 | `[jev:3]` | With a live `serve --online`: Jev requests it sent in the last five seconds, refused ones included |
 | `[jev: no key]` / `[jev: invalid key]` | In place of `[jev:N]`, red when colored, kept when the line is narrow: the key is unset (nothing is sent), or malformed or refused by Jev |
 | `[mem: retr 1, stor 2]` | With a live `serve --memory`: memory reads by `context_for_task` and observations written by the tools, in the last five seconds |
@@ -877,26 +880,26 @@ rw-brkr · Sonnet 4.6 hig · ctx 32% · hooks on · inj 7 · não reenviados 18 
   idle, set `refreshInterval` in `statusLine` yourself. Observations written by the hooks are not in
   `stor`: hooks are separate processes. The server needs the same `--state-dir` as the bar (both default
   to the standard one).
-- **`hooks sem dados` does not prove the hooks are uninstalled.** It can be a new session, a failed write or a
+- **`hooks no data` does not prove the hooks are uninstalled.** It can be a new session, a failed write or a
   session that only uses MCP.
-- **`--detail`** adds, if they fit, `entregues N`, `reuso 42%`, `último contexto ~1,2k tok há 5min` (when the
-  last context reached the model) and `visto há 20s` (when a hook last wrote the snapshot; `dados antigos`
+- **`--detail`** adds, if they fit, `delivered N`, `reuse 42%`, `last context ~1.2k tok 5 min ago` (when the
+  last context reached the model) and `seen 20s ago` (when a hook last wrote the snapshot; `stale data`
   after five minutes).
 - **`--width N`**, then `COLUMNS`, then 100 columns. When the line is too wide, details go first, then the
   counters (`[jev:N]` and `[mem: …]` among them), then the model, then the soft segments (`(online)` among
   them); the prefix, `ctx`, `hooks off` and an
-  `atenção`/`erro` alert are kept. **`--color never`** is the default; `--color always` emits ANSI even
+  `attention`/`error` alert are kept. **`--color never`** is the default; `--color always` emits ANSI even
   without a TTY and even with `NO_COLOR`.
 - **Counters missing from the bar? Pass `--width`.** Claude Code runs the status line command without
   a terminal; where this was found, `COLUMNS` did not reach it, so the bar fell back to 100 columns. A
   real session's line is often wider: with the hooks' counters and a server running `--memory`, for
-  example `rw-brkr · Opus 5.5 · ctx 12% · hooks on · última: pronta · inj 15 · não reenviados 418 ·
+  example `rw-brkr · Opus 5.5 · ctx 12% · hooks on · last: ready · inj 15 · not resent 418 ·
   [jev:0] · [mem: retr 0, stor 0] · (online)`, it is 142 columns, and at 100 every counter goes at once
-  (`inj`, `não reenviados`, `[jev:N]`, `[mem: …]`) while `(online)` stays. Set the width of your
+  (`inj`, `not resent`, `[jev:N]`, `[mem: …]`) while `(online)` stays. Set the width of your
   terminal (`tput cols`) in the command:
   `ripwire-broker statusline --workspace DIR --width 160`. Keep it at or below the terminal's width:
   past it, what does not fit is left to the host, without the bar's priorities. When testing the bar by
-  hand, feed it a real `session_id`: without one it shows `hooks sem sessão` and the line is shorter
+  hand, feed it a real `session_id`: without one it shows `hooks no session` and the line is shorter
   than in a session.
 - **Install:** `ripwire-broker install claude-code --workspace DIR --hooks --statusline --write` writes the
   hooks and `statusLine` into the same `.claude/settings.json` change. A bar that is not ours is never
@@ -1056,10 +1059,10 @@ cargo build --release
   store spent of its 24-hour quota during the session besides the reads (the worker's enrichment and
   consolidation, read with `memory status`), the observations and jobs it left for the next session (the
   worker dies with the session, so the next one pays for them), and the agent's own duration. Other arms
-  have none of these fields, never zeros; arm A sits beside B and C for its `context_for_task` wait. The report's "Custo da memória" table averages them; questions are not turned into
+  have none of these fields, never zeros; arm A sits beside B and C for its `context_for_task` wait. The report averages these metrics in its memory cost table. It does not convert questions to
   dollars without verified pricing.
-- **Bars:** each one reads `passa`, `falha` or `insuficiente`. A bar compares two arms over the (task, repeat)
-  pairs valid in both, so a task one arm failed to run weighs on neither side; it stays `insuficiente` below 30
+- **Bars:** the three outcomes translate to pass, fail or insufficient data. A bar compares two arms over the (task, repeat)
+  pairs valid in both, so a task one arm failed to run weighs on neither side; the report marks the evidence as insufficient below 30
   such tasks in 3 repositories. A task whose reference names no tests has no test recall, rather than a full one.
 - **Binaries and timeouts:** `--broker BIN` defaults to the `ripwire-broker` next to `ripwire-eval` (then
   `PATH`), `--ripwire BIN` to `ripwire` on `PATH`. `--timeout-s` caps one agent run (default 1800) and
@@ -1112,7 +1115,7 @@ real hook payloads from Claude Code 2.1.283 and Codex 0.157.1; the two `Bash` on
 2.1.285 (D-129, D-131), as does the status line payload in `tests/fixtures/statusline/` (D-128). Paths
 in them are placeholders (`__WORKSPACE__`, `__TRANSCRIPT__`, `__SCRATCHPAD__`). `tests/fixtures/eval/` holds a
 synthetic `stream-json` transcript. `tests/fixtures/jev/` keeps the digests and probabilities of a live
-exchange with `jev-1.13.0`, never source.
+exchange recorded with `jev-1.13.0`, never source.
 
 ## License
 

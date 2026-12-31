@@ -1479,7 +1479,7 @@ v0.1* são lacunas (§23.17), não requisitos.
 - Feature, flag e credencial só pelo `env` do servidor MCP. A credencial por variável
   de ambiente tem fonte (§23.6); a feature Cargo e a ativação por `env` são *sem
   fonte na v0.1*, que ativa por `--online` no startup.
-- Cliente TypeSafe pinado: endpoint allowlisted e modelo `jev-1.13.0`, nunca
+- Cliente TypeSafe pinado: endpoint allowlisted e modelo `jev-1.16.0`, nunca
   `jev-latest` como padrão (§23.2).
 - Dois `noul`: admissão de arquivo e evidência de declaração (§23.3).
 - Gate por rota (*sem fonte na v0.1*) e `#ripwire-off` (§8.4).
@@ -1756,7 +1756,7 @@ e somente pelo `env` do servidor MCP é ***sem fonte na v0.1*** (§23.17).
 **Invariantes da fusão** [D-056]:
 
 8. Nenhuma tool MCP nova. O adaptador só enriquece `context_for_task`.
-9. O modelo padrão é pinado (`jev-1.13.0`); um alias móvel como `jev-latest` nunca é
+9. O modelo padrão é pinado (`jev-1.16.0`); um alias móvel como `jev-latest` nunca é
    padrão.
 10. O modo offline padrão e o CA-10 não são afrouxados por nenhuma norma deste
     capítulo.
@@ -1818,7 +1818,7 @@ Authorization: Bearer <token>
 Content-Type: application/json
 ```
 
-**Modelo** [v0.1 §10.1]: `jev-1.13.0`. É configurável e faz parte da identidade do
+**Modelo** [v0.1 §10.1]: `jev-1.16.0`. É configurável e faz parte da identidade do
 cache. Trocar o modelo exige teste de contrato e avaliação de qualidade. Nunca usar
 alias móvel como padrão [D-056].
 
@@ -1829,7 +1829,7 @@ o de `prompts/v1` (§23.3).
 
 ```json
 {
-  "model": "jev-1.13.0",
+  "model": "jev-1.16.0",
   "state": {
     "query": "<pedido>",
     "guidance": "<guidance de prompts/v1>",
@@ -1845,7 +1845,7 @@ o de `prompts/v1` (§23.3).
 
 ```json
 {
-  "model": "jev-1.13.0",
+  "model": "jev-1.16.0",
   "answers": { "q0": { "type": "noul", "noul": 0.83 } },
   "usage": { "input_tokens": 1200, "output_tokens": 1 }
 }
@@ -2159,7 +2159,7 @@ leituras de `context_for_task` também a gastam (D-139). O custo aparece por ope
 | --- | --- | --- |
 | `--online` | ausente | Ativa o adaptador |
 | `--jev-provider typesafe` | `typesafe` | Único provider do primeiro incremento |
-| `--jev-model MODEL` | `jev-1.13.0` | Entra na identidade do cache; nunca alias móvel como padrão |
+| `--jev-model MODEL` | `jev-1.16.0` | Entra na identidade do cache; nunca alias móvel como padrão |
 | `--jev-max-in-flight N` | ver §23.5 | Máximo de requests simultâneos |
 | `--jev-timeout-ms N` | `15000` | Timeout por tentativa |
 | `--jev-request-limit N` | ver §23.5 | Limite operacional por chamada MCP |
@@ -2224,7 +2224,7 @@ Todas são opcionais, omitidas sem `--online`, e não mudam `schema_version`
     "stage": "source_selection",
     "probability": 0.83,
     "threshold": 0.5,
-    "model": "jev-1.13.0",
+    "model": "jev-1.16.0",
     "request_digest": "sha256:..."
   },
   "structural": {

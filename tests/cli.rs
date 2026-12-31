@@ -314,7 +314,7 @@ fn online_flags_parse_and_default_to_the_pinned_model() {
         Some(cli::OnlineArgs {
             provider: JevProvider::TypeSafe,
             account_id: None,
-            model: "jev-1.13.0".into(),
+            model: "jev-1.16.0".into(),
             max_in_flight: 4,
             request_limit: 24,
             timeout: Duration::from_millis(15_000),

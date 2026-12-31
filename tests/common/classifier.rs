@@ -221,7 +221,7 @@ impl Drop for Guard {
 #[async_trait]
 impl Classifier for FakeClassifier {
     fn model(&self) -> &str {
-        "jev-1.13.0"
+        ripwire_broker::online::DEFAULT_MODEL
     }
 
     async fn classify(&self, req: &JevRequest) -> Result<Vec<Option<f64>>, ClassifyError> {
