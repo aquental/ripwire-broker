@@ -1192,7 +1192,7 @@ async fn a_cloudflare_server_names_its_provider_in_the_status_without_the_accoun
 
     assert_eq!(st["online"]["enabled"], true, "{st}");
     assert_eq!(st["online"]["provider"], "cloudflare");
-    assert_eq!(st["online"]["model"], "clef-flash");
+    assert_eq!(st["online"]["model"], "clef-2");
     assert_eq!(st["online"]["endpoint_host"], "api.cloudflare.com");
     assert!(!st.to_string().contains("acct0123456789"), "{st}");
     assert!(!st.to_string().contains("tok-e2e-secret"));

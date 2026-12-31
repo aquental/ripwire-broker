@@ -1327,7 +1327,7 @@ fn a_provider_has_a_name_a_host_and_a_default_model() {
         ("api.typesafe.ai", "api.cloudflare.com")
     );
     assert_eq!(ts.default_model(), ripwire_broker::online::DEFAULT_MODEL);
-    assert_eq!(cf.default_model(), "clef-flash");
+    assert_eq!(cf.default_model(), "clef-2");
     for p in [ts, cf] {
         assert!(
             p.endpoint((p == cf).then_some("abc123"), p.default_model())

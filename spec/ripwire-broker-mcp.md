@@ -2306,7 +2306,7 @@ token e um envelope `{success, errors, messages, result}` em volta da resposta. 
 sem URL vinda da configuração: o provider é escolhido pelo nome e monta a própria URL
 num de dois hosts allowlisted (`api.typesafe.ai`, `api.cloudflare.com`), sempre HTTPS. O
 account id da Cloudflare entra no path depois de validado (só letras e dígitos) e o
-modelo é `clef` ou `clef-flash`. A credencial vem da mesma variável, e o account id é
+modelo é `clef-2` (padrão, D-208), `clef` ou `clef-flash`. A credencial vem da mesma variável, e o account id é
 redigido no `jev.log` como a chave (`accounts/[redacted]/`): não é credencial, mas
 identifica o tenant.
 

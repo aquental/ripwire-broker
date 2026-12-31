@@ -284,7 +284,7 @@ ripwire-broker --workspace /repo \
 
 ## Online mode (optional)
 
-Off unless the server process starts with `--online` ([PRD §23](spec/ripwire-broker-mcp.md#23-adaptador-opcional---online)). A remote semantic classifier (TypeSafe `jev-1.16.0`, or Cloudflare's Clef with `--jev-provider cloudflare`) then rates, in `context_for_task`, the files ripwire ranked and their
+Off unless the server process starts with `--online` ([PRD §23](spec/ripwire-broker-mcp.md#23-adaptador-opcional---online)). A remote semantic classifier (TypeSafe `jev-1.16.0`, or Clef 2 with `--jev-provider cloudflare`) then rates, in `context_for_task`, the files ripwire ranked and their
 direct siblings, and the broker merges its probabilities with ripwire's facts. Nothing else changes: no new tool, and `context_after_edit`, `context_before_finish`, hooks and `prompt` stay offline.
 
 > [!WARNING]
@@ -307,14 +307,18 @@ ripwire-broker install claude-code --workspace /repo --online --write
 | Endpoint | `https://api.typesafe.ai/v1/systemone` | `https://api.cloudflare.com/client/v4/accounts/<ID>/ai/run/@cf/cloudflare/<MODEL>` |
 | `RIPWIRE_BROKER_JEV_API_KEY` holds | a TypeSafe API key | a Cloudflare API token with Workers AI Read and Edit |
 | Also needs | nothing | `--jev-account-id ID` |
-| `--jev-model` | `jev-1.16.0` (pinned default) | `clef-flash` (default) or `clef`; any other name is refused at startup |
+| `--jev-model` | `jev-1.16.0` (pinned default) | `clef-2` (default), `clef` or `clef-flash` |
 | Answer | `{model, answers, usage}` | the same inside `{success, errors, messages, result}`, opened by the client |
 | Questions a request | 128 | 64, so the same files may take more requests |
-| Context window | — | `clef` 65,536 tokens; `clef-flash` 24,576 on its model page (64K in the launch changelog) |
-| Input price, $ per M tokens | 0.042 | `clef-flash` 0.038, `clef` 0.24; output is not billed |
+| Context window | — | `clef-2` and `clef` 65,536 tokens, `clef-flash` 24,576 tokens |
+| Input price, $ per M tokens | 0.042 | `clef-2` and `clef` 0.24, `clef-flash` 0.038. Output is free. |
 
-Prices and limits are Cloudflare's as published on 2026-10-09; check its
-[pricing page](https://developers.cloudflare.com/workers-ai/platform/pricing/) before relying on them.
+**Upgrading a Cloudflare configuration?** If you omit `--jev-model`, the broker now uses
+[Clef 2](https://developers.cloudflare.com/ai/models/%40cf/cloudflare/clef-2/).
+Its input rate is about 6.3 times the previous default. To keep the lower rate, pass
+`--jev-model clef-flash` to the server. Check the
+[Clef Flash model page](https://developers.cloudflare.com/ai/models/%40cf/cloudflare/clef-flash/)
+for current pricing.
 
 ```sh
 export RIPWIRE_BROKER_JEV_API_KEY=...          # the Cloudflare token: one variable for either provider

@@ -10,7 +10,7 @@
 //!
 //! ```text
 //! RIPWIRE_BROKER_LIVE_PROVIDER=cloudflare RIPWIRE_BROKER_LIVE_ACCOUNT_ID=... \
-//!   [RIPWIRE_BROKER_LIVE_MODEL=clef] RIPWIRE_BROKER_JEV_API_KEY=... \
+//!   [RIPWIRE_BROKER_LIVE_MODEL=clef-2] RIPWIRE_BROKER_JEV_API_KEY=... \
 //!   cargo test --features online --test online_live -- --ignored
 //! ```
 //!

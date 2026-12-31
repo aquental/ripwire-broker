@@ -384,11 +384,13 @@ fn the_cloudflare_provider_takes_an_account_and_one_of_its_models() {
     let o = online_with(&CLOUDFLARE).unwrap();
     assert_eq!(o.provider, JevProvider::Cloudflare);
     assert_eq!(o.account_id.as_deref(), Some("abc123"));
-    assert_eq!(o.model, "clef-flash", "a Jev name is refused there (5006)");
+    assert_eq!(o.model, "clef-2");
 
-    let mut clef = CLOUDFLARE.to_vec();
-    clef.extend(["--jev-model", "clef"]);
-    assert_eq!(online_with(&clef).unwrap().model, "clef");
+    for model in ["clef-2", "clef", "clef-flash"] {
+        let mut args = CLOUDFLARE.to_vec();
+        args.extend(["--jev-model", model]);
+        assert_eq!(online_with(&args).unwrap().model, model);
+    }
 
     // `--memory` implies `--online`, with the same provider.
     let memory = ["--workspace", "/w", "--memory"];
@@ -423,7 +425,7 @@ fn the_provider_and_its_account_are_checked_together() {
     for model in ["jev-1.13.0", " clef ", "clef-latest"] {
         let mut extra = CLOUDFLARE.to_vec();
         extra.extend(["--jev-model", model]);
-        says(&extra, "clef or clef-flash");
+        says(&extra, "clef-2, clef or clef-flash");
     }
     // Without `--online` they are refused like every other `--jev-*` option.
     let offline = [&["--workspace", "/w"][..], &CLOUDFLARE[..]].concat();
@@ -488,7 +490,7 @@ fn doctor_drain_and_install_take_the_provider_too() {
         .concat(),
     )
     .unwrap_err();
-    assert!(err.contains("clef or clef-flash"), "{err}");
+    assert!(err.contains("clef-2, clef or clef-flash"), "{err}");
 
     let install = ["install", "codex", "--workspace", "/w"];
     for mode in ["--online", "--memory"] {
