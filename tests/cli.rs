@@ -4693,6 +4693,74 @@ fn hook_takes_memory_and_never_implies_online() {
 }
 
 #[test]
+fn a_hook_with_memory_delivers_a_stored_note_and_never_opens_a_socket() {
+    require_ripwire!();
+    let (repo, st) = (common::sample_repo(), tempfile::tempdir().unwrap());
+    let ws = repo.path();
+    common::write(
+        ws,
+        "src/auth.py",
+        "def login(user, token):\n    return user\n",
+    );
+    let note = st.path().join("note.json");
+    std::fs::write(
+        &note,
+        r#"{"text": "In src/auth.py, login now rejects an empty user at the user's request."}"#,
+    )
+    .unwrap();
+    let added = Proc::new(env!("CARGO_BIN_EXE_ripwire-broker"))
+        .args(["memory", "add", "--workspace"])
+        .arg(ws)
+        .arg("--state-dir")
+        .arg(st.path())
+        .arg("--file")
+        .arg(&note)
+        .env_remove("RIPWIRE_BROKER_JEV_API_KEY")
+        .output()
+        .unwrap();
+    assert_eq!(
+        added.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&added.stderr)
+    );
+
+    let sentinel = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    sentinel.set_nonblocking(true).unwrap();
+    let proxy = format!("http://{}", sentinel.local_addr().unwrap());
+    let proxy = std::ffi::OsString::from(proxy);
+    let (code, out, err) = run_with_env(
+        &[
+            "hook",
+            "claude-code",
+            "user-prompt-submit",
+            "--memory",
+            "--state-dir",
+            st.path().to_str().unwrap(),
+        ],
+        &prompt_event(ws, "s-mem", "how does login reject an empty user?"),
+        &[
+            ("HTTPS_PROXY", proxy.as_os_str()),
+            ("HTTP_PROXY", proxy.as_os_str()),
+            ("ALL_PROXY", proxy.as_os_str()),
+        ],
+    );
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        sentinel.accept().is_err(),
+        "a hook read of memory opens no socket"
+    );
+    assert!(
+        out.contains("rejects an empty user"),
+        "the stored note is in the prompt context: {out} {err}"
+    );
+    assert!(
+        out.contains("memories"),
+        "the hook delivers memories[]: {out}"
+    );
+}
+
+#[test]
 fn a_hook_with_memory_enqueues_and_never_opens_a_socket() {
     require_ripwire!();
     use ripwire_broker::memory::{identity, store::Store};

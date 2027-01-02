@@ -335,7 +335,9 @@ experimental e o §23 do PRD muda.
 ## H · T5.3: rodada da memória
 
 Depende da T3.12 e do B (sem observação automática entregue, os braços de memória medem só o
-custo). O corpus em sequências ainda não existe.
+custo). As etapas 0 a 3 rodaram (D-182 a D-187) e `--memory` não foi promovido. O instrumento
+foi corrigido no D-210. O corpus da rodada não está neste repositório; refazer as etapas 2 e 3
+é rodada paga.
 
 - **Corpus:** ≥ 30 tarefas em sequências, fora deste repositório.
 - **Braços:** `broker`, `broker-memory`, `broker-memory-deterministic`.

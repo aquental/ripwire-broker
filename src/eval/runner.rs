@@ -164,6 +164,33 @@ fn shell_word(text: &str) -> String {
     }
 }
 
+/// Give a Codex session a home that does not hold the user's skills or instructions.
+/// Credentials stay in the real Codex home, named by `CODEX_HOME`.
+fn isolate_codex(argv: &[String], dir: &Path, env: &mut Vec<(String, String)>) {
+    let Some(program) = argv.first() else {
+        return;
+    };
+    let name = Path::new(program)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("");
+    if name != "codex" {
+        return;
+    }
+    let home = dir.join("codex-home");
+    let _ = std::fs::create_dir_all(&home);
+    let codex_home = std::env::var_os("CODEX_HOME").or_else(|| {
+        std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".codex").into_os_string())
+    });
+    env.push(("HOME".into(), home.to_string_lossy().into_owned()));
+    if let Some(codex_home) = codex_home {
+        env.push((
+            "CODEX_HOME".into(),
+            codex_home.to_string_lossy().into_owned(),
+        ));
+    }
+}
+
 fn environment(task: &Task, id: &str) -> Vec<(String, String)> {
     task.env
         .iter()
@@ -438,6 +465,10 @@ fn one(cfg: &RunConfig, task: &Task, arm: Arm, turn: Turn, dir: &Path) -> RunRec
                 ]
             })
             .collect();
+        // Codex reads ~/.agents/skills and ~/.codex/AGENTS.md even with --ignore-user-config
+        // (D-187). A home of its own hides those; CODEX_HOME keeps the real credentials.
+        let mut env = env.clone();
+        isolate_codex(&argv, dir, &mut env);
         let transcripts = &logs;
         let run = run_agent(
             &argv,

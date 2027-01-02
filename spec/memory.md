@@ -3,9 +3,10 @@
 **Data:** 2027-01-01.  
 **Estado:** o `--memory` está implementado e continua experimental. A leitura entrega sobretudo a
 nota que o agente escreve em `context_before_finish`. As observações automáticas descrevem a
-análise, não a mudança, e ficam abaixo da barra de relevância.  
+análise, não a mudança, e ficam abaixo da barra de relevância. O hook com `--memory` lê o
+snapshot local pela seleção determinística (D-211).  
 **Fontes:** [README, Persistent memory](../README.md#persistent-memory-experimental),
-[PRD jev-mem](../docs/jev-mem-prd.md), [plano](plan/jev-mem-plan.md), D-171 a D-181, D-187.
+[PRD jev-mem](../docs/jev-mem-prd.md), [plano](plan/jev-mem-plan.md), D-171 a D-181, D-187, D-210, D-211.
 
 Este texto junta as sugestões para o agente usar melhor a memória. Não altera o contrato do
 broker.
@@ -47,18 +48,16 @@ A skill e o `AGENTS.md` devem dizer:
 O ripwire continua a fonte dos fatos atuais. A memória só carrega o que a sessão anterior
 concluiu.
 
-## 3. Entregar memórias também pelos hooks, que hoje só coletam
+## 3. Os hooks entregam a nota pela leitura determinística
 
-Os hooks com `--memory` gravam observações no spool local e não fazem HTTP. Por isso o contexto
-injetado não traz `memories[]`. Quem só vê o hook, e não chama `context_for_task`, não recebe a
-nota da sessão anterior.
+Os hooks com `--memory` continuam sem HTTP e sem credencial. No prompt, o hook lê o snapshot
+local com a seleção determinística (`--memory-selection deterministic`): as âncoras que casam
+com a tarefa, sem perguntar ao classificador. A nota que o agente escreveu, ou que
+`memory add` guardou, pode voltar em `memories[]` no contexto injetado.
 
-Os hooks já sabem serializar uma resposta que só tem memórias. Falta a leitura no caminho do
-hook, sem transformar o hook num cliente HTTP: por exemplo um cache local das decisões, ou uma
-leitura determinística (`--memory-selection deterministic`) que não pergunta ao classificador.
-
-Enquanto isso não existe, a skill deve mandar chamar `context_for_task` quando a história da
-sessão anterior importa e o bloco do hook não a trouxe.
+A leitura do servidor, com `--online --memory`, continua sendo a que o Jev julga. A do hook
+não substitui essa: ela não pontua relevância e não enriquece. Se o bloco do hook não trouxe
+a história de que a sessão precisa, `context_for_task` continua sendo o caminho.
 
 ## 4. Completar T5.3 antes de tratar memória como ganho de produto
 

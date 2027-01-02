@@ -1970,7 +1970,7 @@ par nunca é cortado entre pedidos. O adaptador Noul desta seção e o seu parse
   ***sem fonte na v0.1***: a v0.1 só traz o resumo semântico acima. O texto é fixado
   no Sprint 0 da Fase 4 com golden test (§23.17).
 
-**Prompts da memória** (D-138): `memory-prompts/v1`, independentes de `v1` e de `notes/v1`, com
+**Prompts da memória** (D-138, pergunta de relevância no D-210): `memory-prompts/v2`, independentes de `v1` e de `notes/v1`, com
 oito etapas (typing, relações, alias, tempo implícito, routing, scoring, parada, consolidação),
 critérios verdadeiro/falso explícitos e o aviso de dados não confiáveis em cada instrução. As
 perguntas da consolidação falam de `pairs[c].newer` e `pairs[c].older`, para um request levar

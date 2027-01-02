@@ -1,7 +1,7 @@
 # Handoff — ripwire-broker
 
 Estado em 2027-01-01, até o
-[D-209](spec/changelog.md#d-209--hook-frio-contra-mcp-quente-e-o-ripwire-068-contra-o-065).
+[D-211](spec/changelog.md#d-211--o-hook-com---memory-entrega-a-nota-pela-leitura-determinística).
 Quem é agente começa pelo [`AGENTS.md`](AGENTS.md): comandos, regras e o que pede o mantenedor.
 O passo a passo de cada teste que falta está em
 [`spec/plan/roteiro-testes-pendentes.md`](spec/plan/roteiro-testes-pendentes.md).
@@ -41,7 +41,7 @@ da Cloudflare). O PRD vigente é
 | auditoria Rust (D-205, D-206, [plano](spec/plan/audit.md)) | os cinco achados corrigidos em TDD e mesclados na PR #158: o vigia distingue falha de `ps` de filho ausente, `memory drain` sai 1 quando a ingestão fica incompleta, a versão do snapshot usa `read_checked` fora do mutex, símbolos de código distintos na mesma linha não se anulam, e `next_step` respeita o teto de 100.000 e o schema de cada tool. `spawn_blocking` na leitura da versão foi medido e recusado (D-206). Ficam com o mantenedor as crates apontadas pelo `cargo audit` |
 | revisão de 2026-10-04 (D-146) | os cinco achados de maior impacto em produção corrigidos em TDD (leitura do online fora da thread assíncrona, TOCTOU do leitor, chave fora dos processos filhos, prazo no `ripwire --version`, erros do worker de memória no stderr); os demais ficam na lista abaixo |
 | plugin do Claude Code ([plano](spec/plan/mod-plan.md), §25 do PRD) | Etapas 1 e 2 implementadas (D-158, D-159): `integrations/claude-code/` é o plugin e o mod (`hooks/register.ts`, testes em `integrations/claude-code/tests/`, `claude plugin test integrations/claude-code`, Claude Code 2.1.292), a raiz é o marketplace `aquental`. Release `v0.1.0` publicado pelo `release.yml` e fixado no `checksums.txt` (D-160). Mods sem variável de early access desde o 2.1.292 (D-161); o `register.ts` e o kit tipados com as declarações do host, e `MultiEdit` como `/^MultiEdit$/` no matcher, porque o literal quebrava a inferência nos tipos do 2.1.295 (#83); o braço `broker-plugin` do eval é trabalho futuro (D-162). O que falta é do mantenedor, listado no §5a do plano: verificações numa sessão real (P1, P2, P6, P7), instalar pelo marketplace (P3), medir (P8); depois a T3.4 e a T6.1 |
-| `--memory` · memória persistente ([PRD](docs/jev-mem-prd.md), [plano](spec/plan/jev-mem-plan.md)) | Fases 0 a 5 feitas (D-136 a D-142): store, coleta pelas tools e pelos hooks, comandos locais, worker de enriquecimento no `serve --memory`, `memory drain --online`, a leitura em `context_for_task` (`memories[]`, `provenance.memory`, seção legível no texto MCP), a consolidação (cadência de 20 enriquecimentos ou 24 h, decisões e ligações por par, nota derivada pelo `--summarizer-cmd` só com o gate de 0,85) e o instrumento da avaliação (`--memory-selection deterministic`, braços `broker-memory` e `broker-memory-deterministic`, sequências no corpus, custo da memória no relatório). A T2.0 (Choice no modelo pinado) rodou com a chave real. A T3.12, o texto enriquecido das observações (`memory-observation/v2`, PRD v0.4 §5.2, D-171), está implementada e sozinha não é entregue (D-172). A entrega vem da T3.13 (D-173, PRD v0.5): `context_before_finish` aceita `note`, uma ou duas frases do agente, guardadas como nota `host_supplied`; no cenário do roteiro ela teve 0,77 e foi entregue. Pendente: a T3.11, validar num Claude Code e num Codex reais que os hosts usam as memórias; os hooks não as trazem na v1 (não fazem HTTP e não há cache de decisões). A T5.3, a rodada da avaliação, teve as etapas 0 a 3 (D-182 a D-187): `--memory` **não é promovido** (o braço B não passa no gate de custo) e a rodada do Codex ficou inconclusiva; como continuar está [abaixo](#em-andamento-a-rodada-da-memória-t53-como-continuar). Fase 6 (fechamento) não começada; **experimental**. Para acompanhar ao vivo: `--memory-debug-log` (D-164), uma linha por evento em `debug.log` ao lado do store, escrita pelo servidor, pelos hooks e pelos comandos, para `tail -F`. A leitura faz o routing junto com o primeiro scoring e não pergunta se deve parar sem evidência (D-165): 1–2 requests, cabendo nos 850 ms. Num A/B da leitura com store sintético a seleção não mudou e a mediana caiu de 782 para 524 ms |
+| `--memory` · memória persistente ([PRD](docs/jev-mem-prd.md), [plano](spec/plan/jev-mem-plan.md)) | Fases 0 a 5 feitas (D-136 a D-142): store, coleta pelas tools e pelos hooks, comandos locais, worker de enriquecimento no `serve --memory`, `memory drain --online`, a leitura em `context_for_task` (`memories[]`, `provenance.memory`, seção legível no texto MCP), a consolidação (cadência de 20 enriquecimentos ou 24 h, decisões e ligações por par, nota derivada pelo `--summarizer-cmd` só com o gate de 0,85) e o instrumento da avaliação (`--memory-selection deterministic`, braços `broker-memory` e `broker-memory-deterministic`, sequências no corpus, custo da memória no relatório). A T2.0 (Choice no modelo pinado) rodou com a chave real. A T3.12, o texto enriquecido das observações (`memory-observation/v2`, PRD v0.4 §5.2, D-171), está implementada e sozinha não é entregue (D-172). A entrega vem da T3.13 (D-173, PRD v0.5): `context_before_finish` aceita `note`, uma ou duas frases do agente, guardadas como nota `host_supplied`; no cenário do roteiro ela teve 0,77 e foi entregue. Pendente: a T3.11, validar num Claude Code e num Codex reais que os hosts usam as memórias. Os hooks com `--memory` leem o snapshot local pela seleção determinística e podem trazer a nota, sem HTTP (D-211); a leitura julgada pelo Jev continua só no `serve`. A T5.3, a rodada da avaliação, teve as etapas 0 a 3 (D-182 a D-187): `--memory` **não é promovido** (o braço B não passa no gate de custo) e a rodada do Codex ficou inconclusiva. O instrumento foi corrigido (D-210); as rodadas pagas dos itens 6 e 7 não foram refeitas. Como continuar está [abaixo](#em-andamento-a-rodada-da-memória-t53-como-continuar). Fase 6 (fechamento) não começada; **experimental**. Para acompanhar ao vivo: `--memory-debug-log` (D-164), uma linha por evento em `debug.log` ao lado do store, escrita pelo servidor, pelos hooks e pelos comandos, para `tail -F`. A leitura faz o routing junto com o primeiro scoring e não pergunta se deve parar sem evidência (D-165): 1–2 requests, cabendo nos 850 ms. Num A/B da leitura com store sintético a seleção não mudou e a mediana caiu de 782 para 524 ms |
 
 O código não tem `TODO`/`FIXME`. As pendências moram no PRD (§19, §21, §23.17) e no
 [changelog de decisões](spec/changelog.md), que é a fonte da verdade sobre o porquê de cada coisa.
@@ -194,7 +194,7 @@ Estado em 2026-10-11 ([D-185](spec/changelog.md#d-185--o-ripwire-eval-mede-o-cod
 [D-186](spec/changelog.md#d-186--etapa-2-da-t53-o-braço-b-não-passa-no-gate-de-custo-o-classificador-recusa-metade-das-leituras),
 [D-187](spec/changelog.md#d-187--etapa-3-da-t53-a-rodada-do-codex-parou-no-limite-de-uso)): a etapa 2
 está feita e `--memory` não é promovido (braço B: tokens 0,99 de A, o gate pede 0,90). A etapa 3
-(Codex) ficou inconclusiva. Nada abaixo foi começado.
+(Codex) ficou inconclusiva. Os itens 2 a 5 do instrumento foram feitos no D-210. O item 1 já vale no `ceci_app` vivo (`026abff`: sem diretório `graft`, sem menção no `AGENTS.md` e sem job de CI); o clone da avaliação foi apagado e a base limpa entra quando o corpus for refeito. Os itens 6 e 7 são rodadas pagas e não foram executados. O item 8 continua aberto.
 
 ### Onde está o material
 
@@ -218,29 +218,27 @@ corpus de novo com `gen2.py` ou troque o caminho.
 
 ### O que fazer, em ordem
 
-1. **Limpar a base do corpus.** No clone do `ceci_app`: tirar o diretório `graft/`, o bloco do
-   `AGENTS.md` que manda usar o graft e o job de CI que roda `graft check`; fazer um commit e
-   usar esse commit como `base` de todas as tarefas. Foi a causa das 12 sessões inválidas da
-   etapa 2.
-2. **Consertar o guarda de contaminação** (`src/eval/transcript.rs`), em TDD: ele casa o nome da
-   ferramenta em qualquer lugar do comando e marcou `cat ~/.agents/skills/ripwire-navigate/SKILL.md`
-   e `command -v graft`. Deve olhar o programa executado.
-3. **Isolar o Codex das skills do usuário.** `--ignore-user-config` não basta: o Codex lê
-   `~/.agents/skills/ripwire-*` e o `AGENTS.md` do usuário. Sem isso, a rodada do Codex mede as
-   skills junto com o broker. Caminho ainda não achado; tentar um `HOME` próprio para a sessão
-   (precisa da credencial do Codex nele) ou mover as skills durante a rodada.
-4. **Decidir a regra da nota maior que a parte da memória.** Uma nota com muitas fontes passa
-   dos 500 tokens e sai `budget_omitted` (`src/budget.rs`, `add_memories`). Proposta: cortar
-   `sources` antes de desistir da nota. Muda o contrato do D-184: decisão do mantenedor.
-5. **A pergunta de relevância do classificador.** É o que segura o gate de custo: o braço B
-   entregou 21 de 43 leituras com histórico relevante, e com entrega gasta 0,92 de A. A barra de
-   0,60 não é tocada (PRD jev-mem §10); o que se revê é a pergunta ("contém um fato necessário
-   para responder"), feita a uma instrução de trabalho. Sequências que recusaram mais: `overdue`
-   (3 de 3) e `scope` (4 de 6).
+1. **Limpar a base do corpus.** Feito no `ceci_app` vivo em 2027-01-01 (`026abff`): não há
+   `graft/`, o `AGENTS.md` não cita graft e a CI não roda `graft check`. O clone da rodada
+   antiga não existe mais. Ao refazer o corpus, a `base` de cada tarefa tem de ser um commit
+   sem esse índice.
+2. **Guarda de contaminação.** Feito (D-210). `command -v graft` e
+   `cat ~/.agents/skills/ripwire-navigate/SKILL.md` não invalidam a sessão; `command graft`
+   continua invalidando.
+3. **Isolar o Codex.** Feito (D-210). Uma sessão cujo programa é `codex` recebe um `HOME`
+   próprio, sem as skills do usuário, e `CODEX_HOME` aponta para o Codex home real, onde está
+   a credencial.
+4. **Nota maior que a parte da memória.** Feito (D-210). `add_memories` corta `sources` do
+   fim antes de desistir da nota. O texto da nota permanece. O contrato do D-184 muda nisso.
+5. **Pergunta de relevância.** Feito (D-210). A barra de 0,60 não mudou. A pergunta passou a
+   `memory-prompts/v2`: se a memória registra uma mudança, uma decisão ou um fato de que a
+   tarefa depende. O efeito no gate de custo só a rodada paga mede.
 6. **Refazer a etapa 2 nos braços A e B** depois dos itens 1, 4 e 5, com o binário novo. Um
-   braço não se compara com o A de outra rodada: os dois rodam juntos.
+   braço não se compara com o A de outra rodada: os dois rodam juntos. Não refeita: é rodada
+   paga, e o corpus não está nesta máquina.
 7. **Refazer a etapa 3 (Codex)** depois dos itens 1 a 3 e com cota: a rodada de 60 sessões
-   esgotou o limite de uso da conta depois de cerca de 44 sessões.
+   esgotou o limite de uso da conta depois de cerca de 44 sessões. Não refeita, pelo mesmo
+   motivo.
 8. **Dois repositórios a mais.** O instrumento pede três; só o `ceci_app` foi medido.
 
 ### Comandos
@@ -415,8 +413,9 @@ entrada no `spec/changelog.md` e atualiza a T5.3 em `spec/plan/jev-mem-plan.md`.
   por quê (costuras de teste, `Role::{Config, Test, Risk}` reservados no schema v1,
   `Outcome::Failed`). Seguem as simplificações maiores do D-143 (`read_with`, `commit_*`, batches de
   controller e consolidate, `admit`/`admit_note`).
-- **Memória, registrado nas Fases 2 a 5 (D-138 a D-142):** o cache de decisões (sem ele os hooks
-  não entregam memória e `--memory-read-request-limit 0` não serve nada), as notas derivadas fora
+- **Memória, registrado nas Fases 2 a 5 (D-138 a D-142):** o cache de decisões da leitura julgada
+  pelo Jev (o hook entrega pela seleção determinística, D-211; `--memory-read-request-limit 0`
+  no servidor não serve nada), as notas derivadas fora
   dos 5 s da rodada, a cadência fora do `memory status`, e os demais itens dos D-140 e D-142.
 - **Diagrama:** `spec/diagrams/` não se atualiza sozinho (refeito no D-167, com a Cloudflare). Quem
   mudar a topologia edita o JSON e roda o `deliver` do archify de novo, com `--repo-root` apontando
