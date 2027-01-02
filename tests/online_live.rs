@@ -39,19 +39,35 @@ use std::time::{Duration, Instant};
 /// These tests only run when asked for with `--ignored`; asked for without a key, they fail
 /// instead of passing without checking anything.
 fn live_client() -> JevClient {
-    let (provider, account, model) = live_target();
+    live_client_for(live_target().0)
+}
+
+/// A client for one provider's pinned model. TypeSafe takes no account; Cloudflare needs one.
+fn live_client_for(provider: JevProvider) -> JevClient {
+    let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
     let key = match provider {
         JevProvider::TypeSafe => Credential::from_env()
             .expect("the live tests need RIPWIRE_BROKER_JEV_API_KEY in the environment"),
+        JevProvider::Cloudflare => Credential::from_env_value(
+            var("RIPWIRE_BROKER_CLEF_API_KEY").as_deref(),
+        )
+        .expect("the Cloudflare live tests need RIPWIRE_BROKER_CLEF_API_KEY in the environment"),
+    };
+    let account = match provider {
+        JevProvider::TypeSafe => None,
         JevProvider::Cloudflare => {
-            Credential::from_env_value(std::env::var("RIPWIRE_BROKER_CLEF_API_KEY").ok().as_deref())
-                .expect(
-                    "the Cloudflare live tests need RIPWIRE_BROKER_CLEF_API_KEY in the environment",
-                )
+            var("RIPWIRE_BROKER_LIVE_ACCOUNT_ID").or_else(|| var("RIPWIRE_BROKER_ACCOUNT_ID"))
         }
     };
     let timeout = Duration::from_secs(15);
-    JevClient::for_provider(provider, account.as_deref(), Some(key), &model, timeout).unwrap()
+    JevClient::for_provider(
+        provider,
+        account.as_deref(),
+        Some(key),
+        provider.default_model(),
+        timeout,
+    )
+    .unwrap()
 }
 
 /// Who the live tests ask: TypeSafe's pinned model unless `RIPWIRE_BROKER_LIVE_PROVIDER` says
@@ -168,12 +184,92 @@ async fn a_real_provider_enriches_a_synthetic_repository() {
 #[tokio::test]
 #[ignore = "calls the real provider; set RIPWIRE_BROKER_JEV_API_KEY or RIPWIRE_BROKER_CLEF_API_KEY"]
 async fn the_pinned_model_answers_a_choice() {
+    let started = Instant::now();
+    let (selected, probabilities) = choice_as(&live_client()).await;
+    eprintln!(
+        "{} choice: {selected}, probabilities {probabilities:?}, {} ms",
+        live_target().2,
+        started.elapsed().as_millis()
+    );
+    assert_eq!(selected, "after", "invented content with an explicit order");
+}
+
+/// Same synthetic corpus and the same Choice, `jev-1.16.0` against `clef-2`. The probabilities
+/// may differ; the decisions the broker would take from them may not.
+#[tokio::test]
+#[ignore = "calls Jev and Clef; set RIPWIRE_BROKER_JEV_API_KEY and RIPWIRE_BROKER_CLEF_API_KEY"]
+async fn jev_and_clef_agree_on_the_synthetic_answers() {
+    use ripwire_broker::online::decision::{admit, select};
+
+    let jev = live_client_for(JevProvider::TypeSafe);
+    let clef = live_client_for(JevProvider::Cloudflare);
+    assert_eq!(jev.model(), "jev-1.16.0");
+    assert_eq!(clef.model(), "clef-2");
+
+    let [mut admission, mut selection] = <[_; 2]>::try_from(jev_corpus::requests()).unwrap();
+    let jev_admission = classify_as(&jev, &mut admission).await;
+    let clef_admission = classify_as(&clef, &mut admission).await;
+    compare_answers("admission", &jev_admission, &clef_admission);
+    for (i, (left, right)) in jev_admission.iter().zip(&clef_admission).enumerate() {
+        assert_eq!(
+            admit(*left),
+            admit(*right),
+            "admission q{i}: jev {left:?} clef {right:?}"
+        );
+    }
+
+    let jev_selection = classify_as(&jev, &mut selection).await;
+    let clef_selection = classify_as(&clef, &mut selection).await;
+    compare_answers("selection", &jev_selection, &clef_selection);
+    for (i, (left, right)) in jev_selection.iter().zip(&clef_selection).enumerate() {
+        assert_eq!(
+            select(*left),
+            select(*right),
+            "selection q{i}: jev {left:?} clef {right:?}"
+        );
+    }
+
+    let (jev_choice, jev_probs) = choice_as(&jev).await;
+    let (clef_choice, clef_probs) = choice_as(&clef).await;
+    eprintln!(
+        "choice: jev-1.16.0 {jev_choice:?} {jev_probs:?} clef-2 {clef_choice:?} {clef_probs:?}"
+    );
+    assert_eq!(jev_choice, clef_choice, "the two models chose differently");
+    assert_eq!(jev_choice, "after");
+}
+
+async fn classify_as(
+    client: &JevClient,
+    req: &mut ripwire_broker::online::request::JevRequest,
+) -> Vec<Option<f64>> {
+    req.model = client.model().to_string();
+    let answers = client.classify(req).await.expect("a valid classification");
+    assert_eq!(answers.len(), req.questions.0.len());
+    answers
+}
+
+fn compare_answers(stage: &str, jev: &[Option<f64>], clef: &[Option<f64>]) {
+    assert_eq!(jev.len(), clef.len());
+    for (i, (left, right)) in jev.iter().zip(clef).enumerate() {
+        let delta = match (left, right) {
+            (Some(a), Some(b)) => (a - b).abs(),
+            _ => f64::NAN,
+        };
+        eprintln!("{stage} q{i}: jev-1.16.0 {left:?} clef-2 {right:?} delta {delta:.4}");
+        assert!(
+            left.is_some() && right.is_some(),
+            "{stage} q{i} is unknown: jev {left:?} clef {right:?}"
+        );
+    }
+}
+
+async fn choice_as(client: &JevClient) -> (String, std::collections::BTreeMap<String, f64>) {
     use ripwire_broker::online::classifier::MemoryClassifier;
     use ripwire_broker::online::request::{JevQuestion, StateRequest};
     use ripwire_broker::online::response::Decision;
 
     let req = StateRequest::new(
-        &live_target().2,
+        client.model(),
         serde_json::json!({
             "new_memory": {"id": "m2", "content": "Mira bought a new bicycle on 16 May."},
             "candidates": [{"id": "m1", "content": "Mira's old bicycle broke on 14 May."}]
@@ -188,8 +284,7 @@ async fn the_pinned_model_answers_a_choice() {
             ],
         )],
     );
-    let started = Instant::now();
-    let got = live_client().decide(&req).await.expect("a valid response");
+    let got = client.decide(&req).await.expect("a valid response");
     let Decision::Choice {
         selected,
         probabilities,
@@ -198,10 +293,5 @@ async fn the_pinned_model_answers_a_choice() {
     else {
         panic!("not a valid Choice: {:?}", got[0]);
     };
-    eprintln!(
-        "{} choice: {selected}, probabilities {probabilities:?}, {} ms",
-        live_target().2,
-        started.elapsed().as_millis()
-    );
-    assert_eq!(selected, "after", "invented content with an explicit order");
+    (selected.clone(), probabilities.clone())
 }

@@ -1,7 +1,7 @@
 # Handoff — ripwire-broker
 
 Estado em 2027-01-02, até o
-[D-212](spec/changelog.md#d-212--os-testes-ao-vivo-chamam-só-jev-1160-e-clef-2).
+[D-213](spec/changelog.md#d-213--um-teste-ao-vivo-compara-jev-1160-e-clef-2).
 Quem é agente começa pelo [`AGENTS.md`](AGENTS.md): comandos, regras e o que pede o mantenedor.
 O passo a passo de cada teste que falta está em
 [`spec/plan/roteiro-testes-pendentes.md`](spec/plan/roteiro-testes-pendentes.md).
@@ -90,6 +90,9 @@ cargo lint                  # o clippy do job default (alias em .cargo/config.to
   três testes passaram contra `jev-1.16.0`, e em 2027-01-02 contra `clef-2`. A medição anterior
   com `clef-flash` reprovava `a_real_provider_classifies_the_synthetic_corpus` (D-166); o
   `clef-2` admitiu o arquivo de teste (0,86).
+  `jev_and_clef_agree_on_the_synthetic_answers` compara os dois no mesmo corpus: em
+  2027-01-02 as decisões e o Choice coincidiram, e a maior diferença de probabilidade foi
+  0,23 (D-213).
 
 ## Onde está o quê
 

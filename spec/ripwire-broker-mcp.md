@@ -2474,7 +2474,9 @@ O CA-10 (§18) continua valendo sem alteração, e o CA-ONLINE-01 o complementa.
   ausência de rede sem `--online` validada em ambiente isolado.
 - **Live:** fora da suíte padrão; opt-in, com credencial externa, corpus não
   sensível e registro só de digests e métricas. Os testes ao vivo chamam só o modelo
-  pinado: `jev-1.16.0` na TypeSafe e `clef-2` na Cloudflare (D-212). O fixture live
+  pinado: `jev-1.16.0` na TypeSafe e `clef-2` na Cloudflare (D-212).
+  `jev_and_clef_agree_on_the_synthetic_answers` compara os dois no mesmo corpus
+  (D-213): a decisão tem de coincidir, a probabilidade pode diferir. O fixture live
   do Sprint 0 continua gravado contra `jev-1.13.0`.
 
 Os limites da v0.1 descritos como observados são ponto de partida de

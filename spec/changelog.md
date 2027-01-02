@@ -214,6 +214,7 @@
 | 2027-01-01 23:07 | A T5.3 corrige o guarda de contaminação, isola o Codex das skills do usuário, corta `sources` antes de descartar uma nota grande e troca a pergunta de relevância, sem mexer na barra de 0,60. As rodadas pagas não foram refeitas. | [D-210](#d-210--a-t53-corrige-o-guarda-o-codex-a-nota-grande-e-a-pergunta-de-relevância) |
 | 2027-01-01 23:07 | O hook com `--memory` lê o snapshot local pela seleção determinística e pode entregar a nota no prompt, sem HTTP e sem credencial. | [D-211](#d-211--o-hook-com---memory-entrega-a-nota-pela-leitura-determinística) |
 | 2027-01-02 00:11 | Os testes ao vivo chamam só `jev-1.16.0` na TypeSafe e `clef-2` na Cloudflare. As duas rodadas passaram; o Clef lê `RIPWIRE_BROKER_CLEF_API_KEY`. | [D-212](#d-212--os-testes-ao-vivo-chamam-só-jev-1160-e-clef-2) |
+| 2027-01-02 00:17 | Um teste ao vivo compara `jev-1.16.0` e `clef-2` no mesmo corpus sintético. As probabilidades diferem; as decisões e o Choice coincidem. | [D-213](#d-213--um-teste-ao-vivo-compara-jev-1160-e-clef-2) |
 
 ---
 
@@ -10182,3 +10183,27 @@ Rodada de 2027-01-02, conteúdo sintético, `clef-2`:
   0,0015, 632 ms.
 
 `--online` continua experimental até o A/B.
+
+## D-213 — Um teste ao vivo compara jev-1.16.0 e clef-2
+
+O mantenedor pediu um teste que compare a resposta do Jev e do Clef, os dois na
+versão mais nova. `jev_and_clef_agree_on_the_synthetic_answers` manda o mesmo
+corpus sintético e o mesmo Choice a `jev-1.16.0` e a `clef-2`, imprime as duas
+probabilidades e a diferença, e exige a mesma decisão: admissão com `p > 0,25`,
+seleção com `p > 0,50`, e o Choice `after`. As probabilidades não precisam ser
+iguais: são modelos diferentes, e o broker decide pelo limiar.
+
+Rodada de 2027-01-02, conteúdo sintético:
+
+| Pergunta | `jev-1.16.0` | `clef-2` | diferença |
+| --- | --- | --- | --- |
+| admissão `src/auth.py` | 1,00 | 0,9898 | 0,0102 |
+| admissão `tests/test_auth.py` | 0,63 | 0,8602 | 0,2302 |
+| admissão `src/csv_report.py` | 0,00 | 0,0089 | 0,0089 |
+| seleção `validate_token` | 0,99 | 0,9837 | 0,0063 |
+| seleção do outro bloco | 0,80 | 0,8738 | 0,0738 |
+| Choice | `after` | `after` | — |
+
+As cinco decisões e o Choice coincidiram. Numa chamada anterior o Jev deu 0,68 ao
+arquivo de teste; o Clef repetiu 0,8602. A maior diferença desta rodada foi 0,23,
+na admissão do teste. `--online` continua experimental até o A/B.
