@@ -1,7 +1,7 @@
 # Handoff — ripwire-broker
 
 Estado em 2027-01-02, até o
-[D-215](spec/changelog.md#d-215--o-ripwire-073-não-recupera-o-gate-e-o-intervalo-do-hook-é-o-caminho-frio).
+[D-216](spec/changelog.md#d-216--a-versão-011-publica-o-binário-mais-novo).
 Quem é agente começa pelo [`AGENTS.md`](AGENTS.md): comandos, regras e o que pede o mantenedor.
 O passo a passo de cada teste que falta está em
 [`spec/plan/roteiro-testes-pendentes.md`](spec/plan/roteiro-testes-pendentes.md).
