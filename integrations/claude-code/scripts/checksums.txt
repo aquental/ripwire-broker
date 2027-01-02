@@ -1,5 +1,5 @@
-v0.1.0
-abc8af0d2ac7547559b2b2a8b81cf16f72fe0f6071e259c3967c75d87a19e962  ripwire-broker-v0.1.0-aarch64-apple-darwin.tar.gz
-64fc4cb6296aabf255c3e9db5ca60276265ec036245cb995e1516b3a46dfa714  ripwire-broker-v0.1.0-aarch64-unknown-linux-gnu.tar.gz
-bacf813db3d1818475dfd7ef6c08de21c66e600bf2980a96afd5ac26fb7b4054  ripwire-broker-v0.1.0-x86_64-apple-darwin.tar.gz
-7649367216c9b9b9f7925e6966f12ce68546427ac042d2bd539b507901053ab7  ripwire-broker-v0.1.0-x86_64-unknown-linux-gnu.tar.gz
+v0.1.1
+a185fafb8ba8ca9123935a83f0df399ca88722892e65b598fb7b43a447a4aef9  ripwire-broker-v0.1.1-aarch64-apple-darwin.tar.gz
+5181562ed82bd50f91c5231855cbb5014bf0af1cd318add15bf5346b1091453e  ripwire-broker-v0.1.1-aarch64-unknown-linux-gnu.tar.gz
+b20cc5dff51e16cd9196fd5e35cc021e5fdad60d91c21a1279b3a7cc1d919bd1  ripwire-broker-v0.1.1-x86_64-apple-darwin.tar.gz
+8197e2ad2e01662d91a6a21ea8c9e56721e70419cbe785ead9c3b53c66fe7102  ripwire-broker-v0.1.1-x86_64-unknown-linux-gnu.tar.gz

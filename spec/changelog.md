@@ -218,6 +218,7 @@
 | 2027-01-02 00:55 | O `rust-mcp-sdk` pinado passa a 2.4.0 e o `sha2` a 0.11, porque o SDK novo já traz o 0.11. As crates do aviso de 2026-12-29 sobem para as versões corrigidas, e `cargo deny check advisories` passa. | [D-214](#d-214--o-sdk-sobe-para-240-e-o-sha2-para-011) |
 | 2027-01-02 01:07 | Remedido: o ripwire 0.6.8 continua mais lento que o 0.6.5 no gate de conclusão, e o 0.7.3 também. O intervalo entre o hook e a tool quente é o caminho frio da mesma chamada. O reporte ao ripwire continua com o mantenedor. | [D-215](#d-215--o-ripwire-073-não-recupera-o-gate-e-o-intervalo-do-hook-é-o-caminho-frio) |
 | 2027-01-02 01:24 | A versão do crate passa a 0.1.1, sobre o código mais novo: o SDK 2.4.0, o `sha2` 0.11 e a remedição do D-215. O plugin continua em 0.1.0 até o release ser publicado. A tag, a aprovação e o merge ficam com o mantenedor. | [D-216](#d-216--a-versão-011-publica-o-binário-mais-novo) |
+| 2027-01-02 01:59 | O plugin passa a fixar a `v0.1.1`, com os SHA-256 do release publicado. O mantenedor autorizou o pin. O merge continua com ele. | [D-217](#d-217--o-plugin-passa-a-fixar-a-v011) |
 
 ---
 
@@ -10327,3 +10328,30 @@ não está no remoto que o CI busca. Removido o ref, o scan passou.
 **O que fica com o mantenedor.** A PR #167 ainda não está no `master`. A tag
 `v0.1.1` só vale no `master`, depois do merge, e o workflow espera a aprovação do
 environment `release`. Depois do release publicado, os pins do plugin.
+
+## D-217 — O plugin passa a fixar a v0.1.1
+
+**Data:** 2027-01-02 01:59.
+
+O mantenedor pediu para pinar a `v0.1.1`. A release está publicada
+(`isDraft: false`, 2027-01-02 04:44 UTC), com os quatro tarballs e o
+`SHA256SUMS`. O [D-216](#d-216--a-versão-011-publica-o-binário-mais-novo) deixou
+os pins para depois dessa publicação, e só com o sim do mantenedor.
+
+**O que muda.** `integrations/claude-code/scripts/checksums.txt` passa a
+`v0.1.1` e às quatro linhas do `SHA256SUMS` publicado.
+`.claude-plugin/plugin.json` passa a `version` `0.1.1`. O README do plugin
+cita a tag `v0.1.1` no `cargo install` alternativo e no exemplo do aviso de
+versão. O `Cargo.toml` já está em 0.1.1.
+
+**O que não muda.** Os testes de `tests/plugin.rs` que usam `v0.1.0` como
+versão de fixture continuam assim: são cenários do resolvedor, não o pin
+atual. O marketplace não grava versão própria.
+
+**Como se confere.** `tests/plugin.rs` exige que `plugin.json` e a primeira
+linha do `checksums.txt` digam a mesma versão, e que o crate não fique atrás
+do plugin. Numa PR, `scripts/plugin-surface.sh` baixa o `SHA256SUMS` da
+`v0.1.1` e exige as mesmas linhas.
+
+**O que fica com o mantenedor.** O merge. O marketplace serve o `master`, e
+o pin só chega aos usuários depois dele.
