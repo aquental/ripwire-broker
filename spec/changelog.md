@@ -217,6 +217,7 @@
 | 2027-01-02 00:17 | Um teste ao vivo compara `jev-1.16.0` e `clef-2` no mesmo corpus sintético. As probabilidades diferem; as decisões e o Choice coincidem. | [D-213](#d-213--um-teste-ao-vivo-compara-jev-1160-e-clef-2) |
 | 2027-01-02 00:55 | O `rust-mcp-sdk` pinado passa a 2.4.0 e o `sha2` a 0.11, porque o SDK novo já traz o 0.11. As crates do aviso de 2026-12-29 sobem para as versões corrigidas, e `cargo deny check advisories` passa. | [D-214](#d-214--o-sdk-sobe-para-240-e-o-sha2-para-011) |
 | 2027-01-02 01:07 | Remedido: o ripwire 0.6.8 continua mais lento que o 0.6.5 no gate de conclusão, e o 0.7.3 também. O intervalo entre o hook e a tool quente é o caminho frio da mesma chamada. O reporte ao ripwire continua com o mantenedor. | [D-215](#d-215--o-ripwire-073-não-recupera-o-gate-e-o-intervalo-do-hook-é-o-caminho-frio) |
+| 2027-01-02 01:24 | A versão do crate passa a 0.1.1, sobre o código mais novo: o SDK 2.4.0, o `sha2` 0.11 e a remedição do D-215. O plugin continua em 0.1.0 até o release ser publicado. A tag, a aprovação e o merge ficam com o mantenedor. | [D-216](#d-216--a-versão-011-publica-o-binário-mais-novo) |
 
 ---
 
@@ -10301,3 +10302,28 @@ gate continua perto de 1 s nos dois caminhos.
 **O que continua.** O reporte ao ripwire. A regressão do gate, vista no 0.6.8,
 não sumiu no 0.7.3, e o 0.7.3 ainda atrasou o prompt e a edição. Abrir a issue no
 repositório do ripwire é do mantenedor.
+
+## D-216 — A versão 0.1.1 publica o binário mais novo
+
+**Data:** 2027-01-02 01:24.
+
+O mantenedor pediu a versão 0.1.1 com o binário mais novo. O `master` ainda está
+em 0.1.0, com o `rust-mcp-sdk` 2.0.0. O código mais novo está na
+[PR #167](https://github.com/aquental/ripwire-broker/pull/167): o SDK 2.4.0, o
+`sha2` 0.11 ([D-214](#d-214--o-sdk-sobe-para-240-e-o-sha2-para-011)) e a
+remedição do ripwire ([D-215](#d-215--o-ripwire-073-não-recupera-o-gate-e-o-intervalo-do-hook-é-o-caminho-frio)).
+
+**O que muda.** `version` no `Cargo.toml` passa de 0.1.0 para 0.1.1, e o
+`Cargo.lock` acompanha. O plugin continua em 0.1.0: o código pode ficar à frente
+do plugin, nunca atrás (`tests/plugin.rs`). Os pins do plugin entram depois que o
+release `v0.1.1` estiver publicado, e só com o sim do mantenedor.
+
+**Portões.** `scripts/check.sh all` terminou com "all PR checks passed", com
+`cargo-nextest` 0.9.155, `gitleaks` 8.30.1 e o ripwire 0.7.3. A primeira corrida
+falhou no `secrets` por um ref local `refs/remotes/pr/24`, o commit `451e946` da
+PR #24, anterior ao squash `abcaabac` que o `.gitleaksignore` já cobre. Esse ref
+não está no remoto que o CI busca. Removido o ref, o scan passou.
+
+**O que fica com o mantenedor.** A PR #167 ainda não está no `master`. A tag
+`v0.1.1` só vale no `master`, depois do merge, e o workflow espera a aprovação do
+environment `release`. Depois do release publicado, os pins do plugin.
