@@ -32,7 +32,7 @@ downloaded unless you run it: at the start of each session the plugin only **che
 pinned binary or `ripwire` is missing it says so in one line, which Claude passes on to you.
 
 Alternatives: put a `ripwire-broker` on `PATH`
-(`cargo install --git https://github.com/aquental/ripwire-broker --tag v0.1.0 --features online`), or
+(`cargo install --git https://github.com/aquental/ripwire-broker --tag v0.1.1 --features online`), or
 point the `binary` option at one. Either runs whatever its version, with a warning on stderr when
 it is not the one the plugin pins.
 
@@ -198,7 +198,7 @@ A bad release goes back the way it came: through the pins. Nothing here deletes 
 pinned release under the plugin's data directory, and `ripwire-broker` on `PATH`. Someone who set
 the `binary` option, or who has no pinned release installed and an old `ripwire-broker` on `PATH`,
 keeps running that binary after the rollback. The plugin says so on stderr ("… is version 0.2.0;
-the plugin pins 0.1.0. Running it anyway.").
+the plugin pins 0.1.1. Running it anyway.").
 
 To see what runs, ask the plugin's own resolver for the version. From a terminal, give it the
 plugin's data directory, which Claude Code only exports to hooks and the server:

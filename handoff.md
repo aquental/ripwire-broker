@@ -1,7 +1,7 @@
 # Handoff — ripwire-broker
 
 Estado em 2027-01-02, até o
-[D-216](spec/changelog.md#d-216--a-versão-011-publica-o-binário-mais-novo).
+[D-217](spec/changelog.md#d-217--o-plugin-passa-a-fixar-a-v011).
 Quem é agente começa pelo [`AGENTS.md`](AGENTS.md): comandos, regras e o que pede o mantenedor.
 O passo a passo de cada teste que falta está em
 [`spec/plan/roteiro-testes-pendentes.md`](spec/plan/roteiro-testes-pendentes.md).
@@ -25,12 +25,12 @@ da Cloudflare). O PRD vigente é
 | 0–1 · spike e MVP | feitas |
 | 2 · hooks, contexto incremental, `install`, `doctor` | feita. O Grok descarta o stdout do `UserPromptSubmit`; o `install` do Claude Code também registra `PreToolUse`, sem matcher, e esse evento entrega uma vez o contexto do primeiro prompt (PR #162). No Claude Code o `PreToolUse` fica calado. O Codex não instala esse evento |
 | 3 · notas por modelo local | feita; o cache é em memória e, com `--summarizer-cache`, também em disco, no state dir (S3.15, D-168, [plano](spec/plan/xtd/plan-s3-15-cache-de-notas.md)) |
-| 4–5 · `--online` | feitas, atrás da feature Cargo `online`; **experimental** até o A/B. O modelo padrão da TypeSafe é `jev-1.16.0` (D-207); a validação ao vivo dessa versão depende de autorização |
+| 4–5 · `--online` | feitas, atrás da feature Cargo `online`; **experimental** até o A/B. O modelo padrão da TypeSafe é `jev-1.16.0` (D-207); os testes ao vivo passaram contra ele em 2027-01-01 (D-212) |
 | `--jev-provider cloudflare` (D-166, #89) | feito em TDD e rodado contra a Cloudflare real: o Clef (Workers AI) pelo mesmo protocolo do Jev. O provider decide a URL (nenhuma vem da configuração), abre o envelope `{success, errors, messages, result}` e limita o pedido a 64 perguntas; `--jev-account-id` é obrigatório com ele e redigido no `jev.log`; a credencial vem da mesma `RIPWIRE_BROKER_JEV_API_KEY`. O padrão segue `typesafe`, e **o provider em uso é o Jev**. Com Cloudflare o padrão é `clef-2` (D-208); os testes ao vivo passaram contra ele em 2027-01-02 (D-212). Para manter a tarifa anterior, use `--jev-model clef-flash`. A Cloudflare não será o provider (D-167), então não há limiares por provider nem planos de tê-los |
 | barra de status do Claude Code (§24) | feita (D-123); validada à mão numa sessão real do Claude Code 2.1.285, com fixture de payload real (D-128); as seis divergências da validação fechadas (D-129 a D-131); `hooks sem sessão` quando a entrada não traz `session_id` (D-163, #82) |
 | 6 · times e CI (HTTP autenticado, multi-workspace, políticas) | **não começada** |
 | CI com o ripwire real (D-188) | os jobs `default` e `online` instalam a última release do ripwire; os testes e2e deixaram de passar vazios no CI |
-| prontidão para agentes ([plano](spec/plan/ai-native-plan.md), D-189 a D-202) | em execução, uma branch por grupo. Feitas: a etapa 6 (`scripts/check.sh`, D-194), as 1, 2 e 4 (`AGENTS.md`, a lista "Ask before" e a credencial do agente como risco aceito, D-192 e D-195; o `CLAUDE.md` da raiz saiu no D-203), a parte de código da 3 (gitleaks no CI e no script, D-196; ligar o secret scanning e o push protection no GitHub é do mantenedor), a parte de código da 5 (aprovação do environment `release` antes do rascunho; numa PR, aviso no resumo quando o plugin muda e o `checksums.txt` conferido contra o `SHA256SUMS` do release, D-197; criar e configurar o environment é do mantenedor), a 7 (`.github/pull_request_template.md`, D-198; a aceitação pede uma PR aberta) a 8 (`spec/TEMPLATE.md`, D-199), a 9 ("Rolling back a version" no README do plugin, ensaiada, D-200; a issue que o ensaio pede fica com o mantenedor) e a 10 (as skills `decision-entry`, `release` e `audit-rust` e o índice do changelog em ordem, D-201). Verificação final feita: 44 de 46 itens aprovados no relatório AINE (D-202). Faltam as partes do mantenedor das etapas 3, 5, 7 e 9 |
+| prontidão para agentes ([plano](spec/plan/ai-native-plan.md), D-189 a D-202) | em execução, uma branch por grupo. Feitas: a etapa 6 (`scripts/check.sh`, D-194), as 1, 2 e 4 (`AGENTS.md`, a lista "Ask before" e a credencial do agente como risco aceito, D-192 e D-195; o `CLAUDE.md` da raiz saiu no D-203), a parte de código da 3 (gitleaks no CI e no script, D-196; ligar o secret scanning e o push protection no GitHub é do mantenedor), a parte de código da 5 (aprovação do environment `release` antes do rascunho; numa PR, aviso no resumo quando o plugin muda e o `checksums.txt` conferido contra o `SHA256SUMS` do release, D-197; o environment existe desde 2027-01-02, criado sem regras de proteção, e configurá-lo é do mantenedor), a 7 (`.github/pull_request_template.md`, D-198; a aceitação pede uma PR aberta) a 8 (`spec/TEMPLATE.md`, D-199), a 9 ("Rolling back a version" no README do plugin, ensaiada, D-200; a issue que o ensaio pede fica com o mantenedor) e a 10 (as skills `decision-entry`, `release` e `audit-rust` e o índice do changelog em ordem, D-201). Verificação final feita: 44 de 46 itens aprovados no relatório AINE (D-202). Faltam as partes do mantenedor das etapas 3, 5, 7 e 9 |
 | auditoria de 2026-10-04 (D-143, D-144) | os cinco defeitos mais graves e os achados médios corrigidos em TDD; ficam os baixos, o código morto e as simplificações (lista abaixo) |
 | achados baixos, área da CLI e dos hooks (D-147) | corrigidos em TDD, com o código morto e as simplificações da área; as outras áreas seguem |
 | achados baixos, núcleo MCP (D-148) | corrigidos em TDD, com as simplificações da área; seguem online, memória e eval |
@@ -40,7 +40,7 @@ da Cloudflare). O PRD vigente é
 | leitor do workspace por `openat` (D-152) | cada componente aberto relativo ao anterior, sem seguir link, pela crate `rustix`: um diretório trocado por link depois das conferências não leva mais para fora do workspace |
 | auditoria Rust (D-205, D-206, [plano](spec/plan/audit.md)) | os cinco achados corrigidos em TDD e mesclados na PR #158: o vigia distingue falha de `ps` de filho ausente, `memory drain` sai 1 quando a ingestão fica incompleta, a versão do snapshot usa `read_checked` fora do mutex, símbolos de código distintos na mesma linha não se anulam, e `next_step` respeita o teto de 100.000 e o schema de cada tool. `spawn_blocking` na leitura da versão foi medido e recusado (D-206). As crates do `cargo audit` de 2026-12-29 foram atualizadas no D-214; `cargo deny check advisories` passa |
 | revisão de 2026-10-04 (D-146) | os cinco achados de maior impacto em produção corrigidos em TDD (leitura do online fora da thread assíncrona, TOCTOU do leitor, chave fora dos processos filhos, prazo no `ripwire --version`, erros do worker de memória no stderr); os demais ficam na lista abaixo |
-| plugin do Claude Code ([plano](spec/plan/mod-plan.md), §25 do PRD) | Etapas 1 e 2 implementadas (D-158, D-159): `integrations/claude-code/` é o plugin e o mod (`hooks/register.ts`, testes em `integrations/claude-code/tests/`, `claude plugin test integrations/claude-code`, Claude Code 2.1.292), a raiz é o marketplace `aquental`. Release `v0.1.0` publicado pelo `release.yml` e fixado no `checksums.txt` (D-160). Mods sem variável de early access desde o 2.1.292 (D-161); o `register.ts` e o kit tipados com as declarações do host, e `MultiEdit` como `/^MultiEdit$/` no matcher, porque o literal quebrava a inferência nos tipos do 2.1.295 (#83); o braço `broker-plugin` do eval é trabalho futuro (D-162). O que falta é do mantenedor, listado no §5a do plano: verificações numa sessão real (P1, P2, P6, P7), instalar pelo marketplace (P3), medir (P8); depois a T3.4 e a T6.1 |
+| plugin do Claude Code ([plano](spec/plan/mod-plan.md), §25 do PRD) | Etapas 1 e 2 implementadas (D-158, D-159): `integrations/claude-code/` é o plugin e o mod (`hooks/register.ts`, testes em `integrations/claude-code/tests/`, `claude plugin test integrations/claude-code`, Claude Code 2.1.292), a raiz é o marketplace `aquental`. A release `v0.1.1` foi publicada pelo `release.yml` em 2027-01-02, e o plugin a fixa no `plugin.json` e no `checksums.txt` (D-217). Mods sem variável de early access desde o 2.1.292 (D-161); o `register.ts` e o kit tipados com as declarações do host, e `MultiEdit` como `/^MultiEdit$/` no matcher, porque o literal quebrava a inferência nos tipos do 2.1.295 (#83); o braço `broker-plugin` do eval é trabalho futuro (D-162). O que falta é do mantenedor, listado no §5a do plano: verificações numa sessão real (P1, P2, P6, P7), instalar pelo marketplace (P3), medir (P8); depois a T3.4 e a T6.1 |
 | `--memory` · memória persistente ([PRD](docs/jev-mem-prd.md), [plano](spec/plan/jev-mem-plan.md)) | Fases 0 a 5 feitas (D-136 a D-142): store, coleta pelas tools e pelos hooks, comandos locais, worker de enriquecimento no `serve --memory`, `memory drain --online`, a leitura em `context_for_task` (`memories[]`, `provenance.memory`, seção legível no texto MCP), a consolidação (cadência de 20 enriquecimentos ou 24 h, decisões e ligações por par, nota derivada pelo `--summarizer-cmd` só com o gate de 0,85) e o instrumento da avaliação (`--memory-selection deterministic`, braços `broker-memory` e `broker-memory-deterministic`, sequências no corpus, custo da memória no relatório). A T2.0 (Choice no modelo pinado) rodou com a chave real. A T3.12, o texto enriquecido das observações (`memory-observation/v2`, PRD v0.4 §5.2, D-171), está implementada e sozinha não é entregue (D-172). A entrega vem da T3.13 (D-173, PRD v0.5): `context_before_finish` aceita `note`, uma ou duas frases do agente, guardadas como nota `host_supplied`; no cenário do roteiro ela teve 0,77 e foi entregue. Pendente: a T3.11, validar num Claude Code e num Codex reais que os hosts usam as memórias. Os hooks com `--memory` leem o snapshot local pela seleção determinística e podem trazer a nota, sem HTTP (D-211); a leitura julgada pelo Jev continua só no `serve`. A T5.3, a rodada da avaliação, teve as etapas 0 a 3 (D-182 a D-187): `--memory` **não é promovido** (o braço B não passa no gate de custo) e a rodada do Codex ficou inconclusiva. O instrumento foi corrigido (D-210); as rodadas pagas dos itens 6 e 7 não foram refeitas. Como continuar está [abaixo](#em-andamento-a-rodada-da-memória-t53-como-continuar). Fase 6 (fechamento) não começada; **experimental**. Para acompanhar ao vivo: `--memory-debug-log` (D-164), uma linha por evento em `debug.log` ao lado do store, escrita pelo servidor, pelos hooks e pelos comandos, para `tail -F`. A leitura faz o routing junto com o primeiro scoring e não pergunta se deve parar sem evidência (D-165): 1–2 requests, cabendo nos 850 ms. Num A/B da leitura com store sintético a seleção não mudou e a mediana caiu de 782 para 524 ms |
 
 O código não tem `TODO`/`FIXME`. As pendências moram no PRD (§19, §21, §23.17) e no
@@ -71,12 +71,13 @@ cargo lint                  # o clippy do job default (alias em .cargo/config.to
   raso e falha quando o gitleaks loga erro ou não varre nenhum commit. Nos jobs `default` e `online`, o CI instala o
   `ripwire` (última release, D-188) e o nextest antes de chamar o script.
 - **Release** (`.github/workflows/release.yml`, D-160): só numa tag `v*` igual à versão do
-  `Cargo.toml`. Chama o `rust.yml` e espera a aprovação do environment `release` antes do
-  primeiro job que escreve (D-197). Em 2027-01-01 o repositório não tinha nenhum environment:
-  o `release` ainda não foi criado, e o workflow o declara mesmo assim. Compila os quatro alvos
-  e publica tarballs e `SHA256SUMS`. A ordem de publicar uma versão está no README do plugin
-  ("Publishing a version"): os hashes entram em `integrations/claude-code/scripts/checksums.txt`
-  depois do release, num PR.
+  `Cargo.toml`. Chama o `rust.yml` e declara o environment `release` no primeiro job que
+  escreve (D-197). Em 2027-01-02 o environment existe, criado pelo próprio workflow, sem
+  regras de proteção: o job `draft` da `v0.1.1` não esperou aprovação. Configurar o revisor
+  obrigatório, restringir a tags `v*` e desligar o bypass de administrador continua com o
+  mantenedor. Compila os quatro alvos e publica tarballs e `SHA256SUMS`. A `v0.1.1` está
+  publicada. A ordem de publicar uma versão está no README do plugin ("Publishing a version"):
+  os hashes entram em `integrations/claude-code/scripts/checksums.txt` depois do release, num PR.
 - **`cargo-deny`:** agendado às segundas no `master` (`supply-chain.yml`), nunca em PR (D-108).
 - **Ignorados:** precisam de algo externo — modelo local (`RIPWIRE_BROKER_TEST_MODEL`), chave do
   provider (`RIPWIRE_BROKER_JEV_API_KEY`) ou um benchmark. O SLO do `hook --memory` também é medição manual em
@@ -306,7 +307,8 @@ entrada no `spec/changelog.md` e atualiza a T5.3 em `spec/plan/jev-mem-plan.md`.
   integrations/claude-code`: o workspace que o servidor recebe (P1), os hooks clássicos (P2), o
   interruptor mod ↔ clássico, a ordem `tool.call` ↔ `PostToolUse`, o `$.state` depois de um reload e
   o `bashEditDiff` (P6), a faixa e o `/ripwire-status` (P7). Depois, instalar pelo marketplace (P3) e
-  medir (P8); com as medições saem a T3.4 e a T6.1.
+  medir (P8); com as medições saem a T3.4 e a T6.1. O plugin já fixa a `v0.1.1` (D-217); o
+  merge que leva o pin ao marketplace continua com o mantenedor.
 
 - **Barra de status: o campo `agent` (§24.8) nunca foi visto num payload real.** A validação do
   D-128 rodou sem `--agent`, e nenhum dos 121 payloads o trouxe. Uma sessão com `--agent`, gravada
@@ -422,8 +424,9 @@ entrada no `spec/changelog.md` e atualiza a T5.3 em `spec/plan/jev-mem-plan.md`.
   caminho frio da mesma chamada. Falta o reporte ao ripwire, que é do mantenedor. A medição
   confirma a recusa de um daemon só para os hooks. Em 2027-01-02 o ripwire do `PATH` nesta
   máquina passou a ser o 0.7.3; o 0.6.8 ficou em `~/.local/bin/ripwire-0.6.8`.
-- **GitHub, conferido em 2027-01-01:** `secret_scanning` e `secret_scanning_push_protection`
-  estão desligados; não há environment `release`; o único ruleset é o de branch `protect`.
+- **GitHub, conferido em 2027-01-02:** `secret_scanning` e `secret_scanning_push_protection`
+  estão desligados; o environment `release` existe, sem regras de proteção e sem restrição a
+  tags `v*`; o único ruleset é o de branch `protect`.
 - **Fase 6:** inteira. A política de falhar em CI com `strict=true` (§21.4) depende dela.
 - **`sha2` e o SDK** (D-214): o `rust-mcp-sdk` pinado é o 2.4.0, com `sha2` 0.11. A linha que
   recusava o 0.11 saiu do `dependabot.yml`. O SDK continua ignorado pelo Dependabot: o pin só

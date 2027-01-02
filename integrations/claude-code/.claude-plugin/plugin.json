@@ -1,6 +1,6 @@
 {
   "name": "ripwire-broker",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Structural code context for the agent, within a token budget: an MCP server with three tools over ripwire, hooks that inject it on the first prompt, after edits and before finishing, and a skill.",
   "author": {
     "name": "Antonio Quental",
