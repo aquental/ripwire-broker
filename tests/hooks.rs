@@ -1865,6 +1865,200 @@ fn plan_decisions_are_exported_for_the_mod() {
     );
 }
 
+/// Grok's stdin names the event in snake_case (`hookEventName`). Claude Code and Codex send
+/// only `hook_event_name`, which is how the hook tells the two hosts apart.
+fn as_grok(input: &mut Value) {
+    input["hookEventName"] = "user_prompt_submit".into();
+}
+
+fn grok_tool() -> Value {
+    json!({
+        "hookEventName": "pre_tool_use",
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Read",
+    })
+}
+
+#[tokio::test]
+async fn grok_gets_the_first_prompt_context_on_the_first_tool() {
+    let (b, fake, ws) =
+        hook_broker(FakeUpstream::new().answer("explore", "explore_export_auth")).await;
+    let mut prompt = event("claude_code_user_prompt_submit", ws.path());
+    as_grok(&mut prompt);
+    let mut state = SessionState::default();
+
+    let dropped = hook::handle(
+        Event::UserPromptSubmit,
+        &prompt,
+        &b,
+        &mut state,
+        &Policy::default(),
+    )
+    .await;
+    assert_eq!(dropped, None, "Grok would discard this stdout");
+    assert!(state.memory.is_empty(), "the model has not seen it yet");
+    assert!(state.pending_prompt.is_some());
+    assert_eq!(state.stats.injections, 0);
+    assert!(state.log.is_empty(), "hook-log lists injections only");
+    assert_eq!(fake.called(), vec!["explore"]);
+
+    let tool = grok_tool();
+    let replay = hook::handle(Event::PreToolUse, &tool, &b, &mut state, &Policy::default())
+        .await
+        .expect("replayed");
+    assert_eq!(replay["hookSpecificOutput"]["hookEventName"], "PreToolUse");
+    let text = replay["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap();
+    assert!(text.starts_with("ripwire-broker context"), "{text}");
+    assert_eq!(injected(&replay)["tool"], "context_for_task");
+    assert_eq!(injected(&replay)["items"][0]["symbol"], "export_route");
+    assert!(!state.memory.is_empty());
+    assert!(state.pending_prompt.is_none());
+    assert_eq!(state.stats.injections, 1);
+    assert_eq!(state.log.last().unwrap().event, "PreToolUse");
+
+    let again = hook::handle(Event::PreToolUse, &tool, &b, &mut state, &Policy::default()).await;
+    assert_eq!(again, None, "delivered once");
+    assert_eq!(fake.called(), vec!["explore"], "replay starts no ripwire");
+}
+
+#[tokio::test]
+async fn claude_code_does_not_repeat_the_prompt_context_before_a_tool() {
+    let (b, _fake, ws) =
+        hook_broker(FakeUpstream::new().answer("explore", "explore_export_auth")).await;
+    let prompt = event("claude_code_user_prompt_submit", ws.path());
+    let mut state = SessionState::default();
+    let out = hook::handle(
+        Event::UserPromptSubmit,
+        &prompt,
+        &b,
+        &mut state,
+        &Policy::default(),
+    )
+    .await
+    .expect("Claude Code delivers the prompt hook");
+    assert_eq!(
+        out["hookSpecificOutput"]["hookEventName"],
+        "UserPromptSubmit"
+    );
+    assert!(state.pending_prompt.is_none());
+
+    let silent = hook::handle(
+        Event::PreToolUse,
+        &event("claude_code_post_tool_use", ws.path()),
+        &b,
+        &mut state,
+        &Policy::default(),
+    )
+    .await;
+    assert_eq!(silent, None);
+}
+
+#[tokio::test]
+async fn a_later_grok_prompt_stores_nothing_unless_every_prompt_is_set() {
+    let (b, fake, ws) =
+        hook_broker(FakeUpstream::new().answer("explore", "explore_export_auth")).await;
+    let mut prompt = event("claude_code_user_prompt_submit", ws.path());
+    as_grok(&mut prompt);
+    let mut state = SessionState::default();
+    let every = Policy {
+        every_prompt: true,
+        ..Policy::default()
+    };
+
+    hook::handle(
+        Event::UserPromptSubmit,
+        &prompt,
+        &b,
+        &mut state,
+        &Policy::default(),
+    )
+    .await;
+    hook::handle(
+        Event::PreToolUse,
+        &grok_tool(),
+        &b,
+        &mut state,
+        &Policy::default(),
+    )
+    .await
+    .expect("the first prompt is delivered on the first tool");
+
+    let second = hook::handle(
+        Event::UserPromptSubmit,
+        &prompt,
+        &b,
+        &mut state,
+        &Policy::default(),
+    )
+    .await;
+    assert_eq!(second, None, "second prompt: silent");
+    assert!(state.pending_prompt.is_none());
+    assert_eq!(fake.called().len(), 1, "and no upstream call");
+
+    let third = hook::handle(Event::UserPromptSubmit, &prompt, &b, &mut state, &every).await;
+    assert_eq!(third, None, "Grok still drops the prompt hook");
+    assert!(state.pending_prompt.is_some());
+    let replay = hook::handle(Event::PreToolUse, &grok_tool(), &b, &mut state, &every)
+        .await
+        .expect("every-prompt context waits for the next tool");
+    assert_eq!(replay["hookSpecificOutput"]["hookEventName"], "PreToolUse");
+}
+
+#[tokio::test]
+async fn an_opt_out_drops_the_prompt_context_waiting_for_the_first_tool() {
+    let (b, fake, ws) =
+        hook_broker(FakeUpstream::new().answer("explore", "explore_export_auth")).await;
+    let mut prompt = event("claude_code_user_prompt_submit", ws.path());
+    as_grok(&mut prompt);
+    let mut state = SessionState::default();
+
+    hook::handle(
+        Event::UserPromptSubmit,
+        &prompt,
+        &b,
+        &mut state,
+        &Policy::default(),
+    )
+    .await;
+    assert!(state.pending_prompt.is_some());
+
+    prompt["prompt"] = "#ripwire-off let me explore on my own".into();
+    let off = hook::handle(
+        Event::UserPromptSubmit,
+        &prompt,
+        &b,
+        &mut state,
+        &Policy::default(),
+    )
+    .await;
+    assert!(state.opted_out);
+    assert!(state.pending_prompt.is_none());
+    let note = off.expect("the opt-out is acknowledged")["systemMessage"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        note.contains("off") && note.contains("#ripwire-on"),
+        "{note}"
+    );
+
+    let silent = hook::handle(
+        Event::PreToolUse,
+        &grok_tool(),
+        &b,
+        &mut state,
+        &Policy::default(),
+    )
+    .await;
+    assert_eq!(
+        silent, None,
+        "opted out: the stored context is not delivered"
+    );
+    assert_eq!(fake.called(), vec!["explore"]);
+}
+
 /// Sets `set`'s fields over `input`, one level deep for objects.
 fn merge(input: &mut Value, set: &Value) {
     for (k, v) in set.as_object().unwrap() {
