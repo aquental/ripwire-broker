@@ -1,7 +1,7 @@
 # Handoff — ripwire-broker
 
-Estado em 2027-01-01, até o
-[D-211](spec/changelog.md#d-211--o-hook-com---memory-entrega-a-nota-pela-leitura-determinística).
+Estado em 2027-01-02, até o
+[D-213](spec/changelog.md#d-213--um-teste-ao-vivo-compara-jev-1160-e-clef-2).
 Quem é agente começa pelo [`AGENTS.md`](AGENTS.md): comandos, regras e o que pede o mantenedor.
 O passo a passo de cada teste que falta está em
 [`spec/plan/roteiro-testes-pendentes.md`](spec/plan/roteiro-testes-pendentes.md).
@@ -26,7 +26,7 @@ da Cloudflare). O PRD vigente é
 | 2 · hooks, contexto incremental, `install`, `doctor` | feita. O Grok descarta o stdout do `UserPromptSubmit`; o `install` do Claude Code também registra `PreToolUse`, sem matcher, e esse evento entrega uma vez o contexto do primeiro prompt (PR #162). No Claude Code o `PreToolUse` fica calado. O Codex não instala esse evento |
 | 3 · notas por modelo local | feita; o cache é em memória e, com `--summarizer-cache`, também em disco, no state dir (S3.15, D-168, [plano](spec/plan/xtd/plan-s3-15-cache-de-notas.md)) |
 | 4–5 · `--online` | feitas, atrás da feature Cargo `online`; **experimental** até o A/B. O modelo padrão da TypeSafe é `jev-1.16.0` (D-207); a validação ao vivo dessa versão depende de autorização |
-| `--jev-provider cloudflare` (D-166, #89) | feito em TDD e rodado contra a Cloudflare real: o Clef (Workers AI) pelo mesmo protocolo do Jev. O provider decide a URL (nenhuma vem da configuração), abre o envelope `{success, errors, messages, result}` e limita o pedido a 64 perguntas; `--jev-account-id` é obrigatório com ele e redigido no `jev.log`; a credencial vem da mesma `RIPWIRE_BROKER_JEV_API_KEY`. O padrão segue `typesafe`, e **o provider em uso é o Jev**. Com Cloudflare o padrão é `clef-2` (D-208), ainda sem validação ao vivo. Para manter a tarifa anterior, use `--jev-model clef-flash`. A Cloudflare não será o provider (D-167), então não há limiares por provider nem planos de tê-los |
+| `--jev-provider cloudflare` (D-166, #89) | feito em TDD e rodado contra a Cloudflare real: o Clef (Workers AI) pelo mesmo protocolo do Jev. O provider decide a URL (nenhuma vem da configuração), abre o envelope `{success, errors, messages, result}` e limita o pedido a 64 perguntas; `--jev-account-id` é obrigatório com ele e redigido no `jev.log`; a credencial vem da mesma `RIPWIRE_BROKER_JEV_API_KEY`. O padrão segue `typesafe`, e **o provider em uso é o Jev**. Com Cloudflare o padrão é `clef-2` (D-208); os testes ao vivo passaram contra ele em 2027-01-02 (D-212). Para manter a tarifa anterior, use `--jev-model clef-flash`. A Cloudflare não será o provider (D-167), então não há limiares por provider nem planos de tê-los |
 | barra de status do Claude Code (§24) | feita (D-123); validada à mão numa sessão real do Claude Code 2.1.285, com fixture de payload real (D-128); as seis divergências da validação fechadas (D-129 a D-131); `hooks sem sessão` quando a entrada não traz `session_id` (D-163, #82) |
 | 6 · times e CI (HTTP autenticado, multi-workspace, políticas) | **não começada** |
 | CI com o ripwire real (D-188) | os jobs `default` e `online` instalam a última release do ripwire; os testes e2e deixaram de passar vazios no CI |
@@ -83,10 +83,16 @@ cargo lint                  # o clippy do job default (alias em .cargo/config.to
   release (`the_hook_overhead_meets_the_slo`). Ele lê o tempo que o hook mede em si mesmo, nas linhas
   `collect` do `debug.log` (D-170).
 - **Ao vivo** (`tests/online_live.rs`, com `--ignored`): perguntam ao Jev, ou à Cloudflare com
-  `RIPWIRE_BROKER_LIVE_PROVIDER=cloudflare` e `RIPWIRE_BROKER_LIVE_ACCOUNT_ID`. Sem
-  `RIPWIRE_BROKER_LIVE_MODEL`, o teste usa o modelo padrão do provider: `jev-1.16.0` na TypeSafe
-  (D-207) e `clef-2` na Cloudflare (D-208). A medição anterior com `clef-flash` reprovava
-  `a_real_provider_classifies_the_synthetic_corpus` (D-166).
+  `RIPWIRE_BROKER_LIVE_PROVIDER=cloudflare` e `RIPWIRE_BROKER_LIVE_ACCOUNT_ID`. O teste chama só
+  o modelo pinado do provider: `jev-1.16.0` na TypeSafe e `clef-2` na Cloudflare (D-212).
+  `RIPWIRE_BROKER_LIVE_MODEL`, se estiver definido, tem de ser esse mesmo nome. O Clef lê
+  `RIPWIRE_BROKER_CLEF_API_KEY`; o Jev continua em `RIPWIRE_BROKER_JEV_API_KEY`. Em 2027-01-01 os
+  três testes passaram contra `jev-1.16.0`, e em 2027-01-02 contra `clef-2`. A medição anterior
+  com `clef-flash` reprovava `a_real_provider_classifies_the_synthetic_corpus` (D-166); o
+  `clef-2` admitiu o arquivo de teste (0,86).
+  `jev_and_clef_agree_on_the_synthetic_answers` compara os dois no mesmo corpus: em
+  2027-01-02 as decisões e o Choice coincidiram, e a maior diferença de probabilidade foi
+  0,23 (D-213).
 
 ## Onde está o quê
 

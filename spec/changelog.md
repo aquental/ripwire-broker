@@ -213,6 +213,8 @@
 | 2027-01-01 22:33 | Medido em 2026-10-22: o ripwire 0.6.8 não é mais rápido que o 0.6.5, e começar o ripwire frio custa cerca de 8 a 18 ms, o que confirma a recusa do D-105 de um daemon só para os hooks. O intervalo entre o hook e a tool quente, além desse custo, ficou sem decomposição. | [D-209](#d-209--hook-frio-contra-mcp-quente-e-o-ripwire-068-contra-o-065) |
 | 2027-01-01 23:07 | A T5.3 corrige o guarda de contaminação, isola o Codex das skills do usuário, corta `sources` antes de descartar uma nota grande e troca a pergunta de relevância, sem mexer na barra de 0,60. As rodadas pagas não foram refeitas. | [D-210](#d-210--a-t53-corrige-o-guarda-o-codex-a-nota-grande-e-a-pergunta-de-relevância) |
 | 2027-01-01 23:07 | O hook com `--memory` lê o snapshot local pela seleção determinística e pode entregar a nota no prompt, sem HTTP e sem credencial. | [D-211](#d-211--o-hook-com---memory-entrega-a-nota-pela-leitura-determinística) |
+| 2027-01-02 00:11 | Os testes ao vivo chamam só `jev-1.16.0` na TypeSafe e `clef-2` na Cloudflare. As duas rodadas passaram; o Clef lê `RIPWIRE_BROKER_CLEF_API_KEY`. | [D-212](#d-212--os-testes-ao-vivo-chamam-só-jev-1160-e-clef-2) |
+| 2027-01-02 00:17 | Um teste ao vivo compara `jev-1.16.0` e `clef-2` no mesmo corpus sintético. As probabilidades diferem; as decisões e o Choice coincidem. | [D-213](#d-213--um-teste-ao-vivo-compara-jev-1160-e-clef-2) |
 
 ---
 
@@ -10145,3 +10147,63 @@ com `memory add`, manda o prompt com `--memory` e um proxy que denuncia qualquer
 exige a nota no contexto e nenhuma conexão. A leitura julgada pelo Jev continua só no
 `serve --online --memory`. O hook não enriquece e não pontua relevância. `--memory` continua
 experimental até a T5.3 e a T3.11.
+
+## D-212 — Os testes ao vivo chamam só jev-1.16.0 e clef-2
+
+O mantenedor pediu que os testes chamem apenas os modelos pinados e autorizou o gasto
+da chamada. `tests/online_live.rs` deixa de aceitar outro nome em
+`RIPWIRE_BROKER_LIVE_MODEL`: o teste usa `jev-1.16.0` na TypeSafe e `clef-2` na
+Cloudflare, e falha antes da rede se a variável pedir outro modelo. O teste
+`the_live_tests_call_only_the_pinned_model` confere o nome sem abrir conexão.
+
+A gravação `tests/fixtures/jev/live_v1.json` e os testes de protocolo continuam com
+`jev-1.13.0`: eles não chamam o provider, e o digest da gravação depende desse nome.
+A CLI continua aceitando `clef` e `clef-flash` quando o usuário os pede (D-208).
+
+Rodada de 2027-01-01, conteúdo sintético, `jev-1.16.0`:
+
+- `a_real_provider_classifies_the_synthetic_corpus`: admissão 1,00, 0,66 e 0,00;
+  seleção 0,98 e 0,80; 351 ms e 273 ms.
+- `a_real_provider_enriches_a_synthetic_repository`: `discovery` `complete`, 2
+  requests, 480 ms.
+- `the_pinned_model_answers_a_choice`: `after`, probabilidades 1, 0 e 0, 202 ms.
+
+O Clef lê `RIPWIRE_BROKER_CLEF_API_KEY`, para a chave da TypeSafe em
+`RIPWIRE_BROKER_JEV_API_KEY` não ir à Cloudflare. O account id vem de
+`RIPWIRE_BROKER_LIVE_ACCOUNT_ID` ou, se essa faltar, de `RIPWIRE_BROKER_ACCOUNT_ID`.
+O servidor continua lendo só `RIPWIRE_BROKER_JEV_API_KEY` (D-166).
+
+Rodada de 2027-01-02, conteúdo sintético, `clef-2`:
+
+- `a_real_provider_classifies_the_synthetic_corpus`: admissão 0,99, 0,86 e 0,01;
+  seleção 0,98 e 0,87; 573 ms e 213 ms.
+- `a_real_provider_enriches_a_synthetic_repository`: `discovery` `complete`, 2
+  requests, 680 ms.
+- `the_pinned_model_answers_a_choice`: `after`, probabilidades 0,9957, 0,0028 e
+  0,0015, 632 ms.
+
+`--online` continua experimental até o A/B.
+
+## D-213 — Um teste ao vivo compara jev-1.16.0 e clef-2
+
+O mantenedor pediu um teste que compare a resposta do Jev e do Clef, os dois na
+versão mais nova. `jev_and_clef_agree_on_the_synthetic_answers` manda o mesmo
+corpus sintético e o mesmo Choice a `jev-1.16.0` e a `clef-2`, imprime as duas
+probabilidades e a diferença, e exige a mesma decisão: admissão com `p > 0,25`,
+seleção com `p > 0,50`, e o Choice `after`. As probabilidades não precisam ser
+iguais: são modelos diferentes, e o broker decide pelo limiar.
+
+Rodada de 2027-01-02, conteúdo sintético:
+
+| Pergunta | `jev-1.16.0` | `clef-2` | diferença |
+| --- | --- | --- | --- |
+| admissão `src/auth.py` | 1,00 | 0,9898 | 0,0102 |
+| admissão `tests/test_auth.py` | 0,63 | 0,8602 | 0,2302 |
+| admissão `src/csv_report.py` | 0,00 | 0,0089 | 0,0089 |
+| seleção `validate_token` | 0,99 | 0,9837 | 0,0063 |
+| seleção do outro bloco | 0,80 | 0,8738 | 0,0738 |
+| Choice | `after` | `after` | — |
+
+As cinco decisões e o Choice coincidiram. Numa chamada anterior o Jev deu 0,68 ao
+arquivo de teste; o Clef repetiu 0,8602. A maior diferença desta rodada foi 0,23,
+na admissão do teste. `--online` continua experimental até o A/B.
