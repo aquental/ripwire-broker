@@ -210,6 +210,7 @@
 | 2026-12-29 23:40 | A leitura aquecida de `snapshot_version` fica na thread assíncrona, fora do mutex `warm`, depois de `read_checked`: 5 000 chamadas levaram 24,9 µs síncronas e 34,6 µs com `spawn_blocking`, e o FIFO deixou de bloquear o runtime. `cargo audit` 0.23.0 (1711 avisos, 2026-12-29) achou RUSTSEC-2026-0523/0524/0538/0592 no lockfile e o aviso unsound de `rustix` 1.1.5; a correção dessas crates fica para o mantenedor | [D-206](#d-206--a-versão-do-snapshot-não-sai-da-thread-assíncrona-depois-da-medição) |
 | 2026-12-31 18:46 | O padrão da TypeSafe passa a `jev-1.16.0` para alinhar a execução ao README. A gravação histórica mantém o modelo usado na coleta. | [D-207](#d-207--o-modelo-padrão-da-typesafe-passa-a-jev-1160) |
 | 2026-12-31 19:07 | O broker usa `clef-2` por padrão na Cloudflare e mantém `clef` e `clef-flash` para configurações explícitas. | [D-208](#d-208--o-clef-2-passa-a-ser-o-padrão-da-cloudflare) |
+| 2027-01-01 22:33 | Medido em 2026-10-22: o ripwire 0.6.8 não é mais rápido que o 0.6.5, e começar o ripwire frio custa cerca de 8 a 18 ms, o que confirma a recusa do D-105 de um daemon só para os hooks. O intervalo entre o hook e a tool quente, além desse custo, ficou sem decomposição. | [D-209](#d-209--hook-frio-contra-mcp-quente-e-o-ripwire-068-contra-o-065) |
 
 ---
 
@@ -10001,3 +10002,94 @@ O teste da CLI falhou com o padrão anterior. Os testes da CLI, do status MCP e
 do cliente HTTP local verificam a escolha, o caminho e o corpo da requisição.
 A medição anterior não avalia o Clef 2. Uma chamada real depende de autorização
 do mantenedor.
+
+## D-209 — Hook frio contra MCP quente, e o ripwire 0.6.8 contra o 0.6.5
+
+Esta medição foi escrita em 2026-10-23 como D-189, na [PR #124](https://github.com/aquental/ripwire-broker/pull/124), fechada sem merge. O número D-189 passou a ser o [plano de prontidão para agentes](#d-189--plano-de-prontidão-para-agentes-revisado-pelo-codex). O texto abaixo é o daquela entrada, com o número novo.
+
+Duas perguntas do usuário: o ripwire 0.6.8 é mais rápido? E, se o hook não pode usar o ripwire
+quente do servidor MCP, valeria um segundo ripwire quente só para os hooks? Medido em
+2026-10-22, num Apple M3 com macOS 27.0.1, build release do broker em `639c479`.
+
+### Como foi medido
+
+- **Workspace:** um clone novo deste repositório em `639c479` (202 arquivos rastreados, 110 `.rs`),
+  com uma linha acrescentada ao `src/budget.rs`, para que os eventos de edição e de conclusão
+  tenham uma mudança real a analisar. É o mesmo workspace para as duas versões. Os números não se
+  comparam com os do [D-105](#d-105--a-versão-do-ripwire-deixa-de-custar-um-processo-por-evento-de-hook), que usou outro workspace, menor.
+- **Binários:** o 0.6.5 baixado da release, com o `sha256` conferido, numa pasta separada, e o 0.6.8
+  instalado em `~/.local/bin`.
+- **Hook (caminho frio):** os três eventos de ponta a ponta, a partir das fixtures de
+  `tests/fixtures/hooks`, com `--edit-interval-ms 0` e um `--state-dir` próprio. Cada rodada usa
+  uma sessão nova, para que nenhum evento caia num retorno antecipado de sessão. Antes da
+  medição, uma execução de cada evento confirmou que todos fazem trabalho real: o
+  `user-prompt-submit` devolve 2,9 KB de contexto, o `post-tool-use` 3,8 KB, e o `stop` roda o
+  gate.
+- **MCP (caminho quente):** um único `ripwire-broker` servindo as três tools equivalentes
+  (`context_for_task`, `context_after_edit`, `context_before_finish`), com um ripwire filho que
+  fica vivo. Para que o quente não pareça melhor do que é, cada rodada muda o texto da tarefa e
+  acrescenta uma linha ao `src/budget.rs`. Assim o ripwire não pode responder a partir de um
+  resultado guardado da rodada anterior. A rodada 0 é a partida fria e fica separada.
+- **Amostra:** mediana de 15 rodadas, depois de uma de aquecimento. As versões foram medidas duas
+  vezes, intercaladas (0.6.5, 0.6.8, 0.6.5, 0.6.8), e as duas passadas bateram em ±1%. A carga
+  média da máquina ficou em torno de 3 durante a medição.
+
+Os scripts ficaram fora do repositório: um `bash` para os hooks e um cliente MCP mínimo em Python
+para o servidor.
+
+### O 0.6.8 não é mais rápido
+
+| | 0.6.5 | 0.6.8 | diferença |
+| --- | --- | --- | --- |
+| hook `user-prompt-submit` | 130 ms | 127 ms | −2% |
+| hook `post-tool-use` | 234 ms | 236 ms | ≈ |
+| hook `stop` | 911 ms | 1014 ms | **+11%** |
+| MCP quente `context_for_task` | 76 ms | 80 ms | +7% |
+| MCP quente `context_after_edit` | 98 ms | 105 ms | +7% |
+| MCP quente `context_before_finish` | 753 ms | 870 ms | **+15%** |
+
+O 0.6.8 é mais lento em tudo que trabalha de verdade, e a diferença é maior no gate de conclusão.
+Ainda não foi reportado ao ripwire.
+
+### Começar frio quase não custa
+
+O custo de começar frio é a diferença entre a primeira chamada do servidor MCP, que inclui abrir o
+ripwire, e as seguintes, no 0.6.8:
+
+| | 1ª chamada | quente (p50) | custo de começar frio |
+| --- | --- | --- | --- |
+| `context_for_task` | 97–101 ms | 80 ms | ~18 ms |
+| `context_after_edit` | 113–114 ms | 105 ms | ~8 ms |
+| `context_before_finish` | 862–870 ms | 868–873 ms | ~0 ms |
+
+Subir o processo do broker custa outros ~8 ms (o `initialize`). O motivo de começar frio custar
+tão pouco é o cache do ripwire: por padrão ele mantém um cache incremental por raiz no TMPDIR
+(`--no-cache` o desliga, "forces a cold parse"), então um processo novo só reprocessa os arquivos
+que mudaram.
+
+### O que isso decide sobre um segundo ripwire quente para os hooks
+
+O hook não usa o ripwire quente porque não há canal até ele. O Claude Code abre o servidor MCP
+como filho e fala com ele por stdio, e o servidor fala com o ripwire pelo mesmo caminho. Cada
+evento de hook é outro processo, aberto e encerrado pelo Claude Code, sem socket nem outro meio de
+chegar ao ripwire do servidor.
+
+Um ripwire quente só para os hooks é a opção D do [D-101](#d-101--proposta-para-o-item-4-o-ripwire-por-evento-de-hook), um daemon próprio. Ele economizaria só
+o custo de começar frio mais a subida do processo: **de 10 a 25 ms por evento**, ou 2% a 8% nos
+hooks baratos e quase nada no `stop`. A medição **confirma a recusa do [D-105](#d-105--a-versão-do-ripwire-deixa-de-custar-um-processo-por-evento-de-hook)**: socket,
+autenticação, ciclo de vida e supervisão de memória ([D-050](#d-050--limite-de-memória-do-ripwire-por-supervisor)) por um ganho desse tamanho não
+compensam.
+
+### O que ficou sem explicação
+
+Os hooks custam bem mais que as tools equivalentes no servidor quente: 47 ms a mais no
+`user-prompt-submit`, 131 ms no `post-tool-use` e 144 ms no `stop`, no 0.6.8. Só uns 20 ms disso
+são começar frio. O resto é trabalho que o caminho do hook faz e o da tool não faz, ou faz de
+outra forma, e **não foi decomposto**. Se valer otimizar alguma coisa nos hooks, o lugar é esse e
+o próprio gate de conclusão (~870 ms), não um processo quente.
+
+Uma observação sobre o [D-019](#d-019--medições-da-fase-0): lá, o `explore` aquecido aparece com 2,8 ms. Aquela medição repetia
+a mesma pergunta, e o número pode refletir um resultado guardado, e não o custo de responder com
+o ripwire quente. Hoje, com perguntas e edições diferentes a cada rodada, o `context_for_task`
+quente custou 76 a 80 ms neste workspace. Não verifiquei qual das duas explicações vale para o
+D-019.
