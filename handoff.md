@@ -9,7 +9,7 @@ Para quem pega o projeto agora: o que existe, o que está no meio, o que falta e
 
 ## O que é
 
-Um servidor MCP em Rust entre um agente de código (Claude Code, Codex) e o
+Um servidor MCP em Rust entre um agente de código (Claude Code, Codex, Grok) e o
 [ripwire](https://github.com/redhat-et/ripwire). Expõe três tools (`context_for_task`,
 `context_after_edit`, `context_before_finish`) e um resource de status, e devolve contexto estrutural
 dentro de um orçamento, sem repetir o que a sessão já recebeu e sem nunca escrever no workspace.
@@ -23,14 +23,14 @@ da Cloudflare). O PRD vigente é
 | fase | estado |
 | --- | --- |
 | 0–1 · spike e MVP | feitas |
-| 2 · hooks, contexto incremental, `install`, `doctor` | feita |
+| 2 · hooks, contexto incremental, `install`, `doctor` | feita. O Grok descarta o stdout do `UserPromptSubmit`; o `install` do Claude Code também registra `PreToolUse`, sem matcher, e esse evento entrega uma vez o contexto do primeiro prompt (PR #162). No Claude Code o `PreToolUse` fica calado. O Codex não instala esse evento |
 | 3 · notas por modelo local | feita; o cache é em memória e, com `--summarizer-cache`, também em disco, no state dir (S3.15, D-168, [plano](spec/plan/xtd/plan-s3-15-cache-de-notas.md)) |
-| 4–5 · `--online` | feitas, atrás da feature Cargo `online`; **experimental** até o A/B |
+| 4–5 · `--online` | feitas, atrás da feature Cargo `online`; **experimental** até o A/B. O modelo padrão da TypeSafe é `jev-1.16.0` (D-207); a validação ao vivo dessa versão depende de autorização |
 | `--jev-provider cloudflare` (D-166, #89) | feito em TDD e rodado contra a Cloudflare real: o Clef (Workers AI) pelo mesmo protocolo do Jev. O provider decide a URL (nenhuma vem da configuração), abre o envelope `{success, errors, messages, result}` e limita o pedido a 64 perguntas; `--jev-account-id` é obrigatório com ele e redigido no `jev.log`; a credencial vem da mesma `RIPWIRE_BROKER_JEV_API_KEY`. O padrão segue `typesafe`, e **o provider em uso é o Jev**. Com Cloudflare o padrão é `clef-2` (D-208), ainda sem validação ao vivo. Para manter a tarifa anterior, use `--jev-model clef-flash`. A Cloudflare não será o provider (D-167), então não há limiares por provider nem planos de tê-los |
 | barra de status do Claude Code (§24) | feita (D-123); validada à mão numa sessão real do Claude Code 2.1.285, com fixture de payload real (D-128); as seis divergências da validação fechadas (D-129 a D-131); `hooks sem sessão` quando a entrada não traz `session_id` (D-163, #82) |
 | 6 · times e CI (HTTP autenticado, multi-workspace, políticas) | **não começada** |
 | CI com o ripwire real (D-188) | os jobs `default` e `online` instalam a última release do ripwire; os testes e2e deixaram de passar vazios no CI |
-| prontidão para agentes ([plano](spec/plan/ai-native-plan.md), D-189 a D-202) | em execução, uma branch por grupo. Feitas: a etapa 6 (`scripts/check.sh`, D-194), as 1, 2 e 4 (`AGENTS.md`, `CLAUDE.md`, a lista "Ask before" e a credencial do agente como risco aceito, D-192 e D-195), a parte de código da 3 (gitleaks no CI e no script, D-196; ligar o secret scanning e o push protection no GitHub é do mantenedor), a parte de código da 5 (aprovação do environment `release` antes do rascunho; numa PR, aviso no resumo quando o plugin muda e o `checksums.txt` conferido contra o `SHA256SUMS` do release, D-197; criar e configurar o environment é do mantenedor), a 7 (`.github/pull_request_template.md`, D-198; a aceitação pede uma PR aberta) a 8 (`spec/TEMPLATE.md`, D-199), a 9 ("Rolling back a version" no README do plugin, ensaiada, D-200; a issue que o ensaio pede fica com o mantenedor) e a 10 (as skills `decision-entry`, `release` e `audit-rust` e o índice do changelog em ordem, D-201). Verificação final feita: 44 de 46 itens aprovados no relatório AINE (D-202). Faltam as partes do mantenedor das etapas 3, 5, 7 e 9 |
+| prontidão para agentes ([plano](spec/plan/ai-native-plan.md), D-189 a D-202) | em execução, uma branch por grupo. Feitas: a etapa 6 (`scripts/check.sh`, D-194), as 1, 2 e 4 (`AGENTS.md`, a lista "Ask before" e a credencial do agente como risco aceito, D-192 e D-195; o `CLAUDE.md` da raiz saiu no D-203), a parte de código da 3 (gitleaks no CI e no script, D-196; ligar o secret scanning e o push protection no GitHub é do mantenedor), a parte de código da 5 (aprovação do environment `release` antes do rascunho; numa PR, aviso no resumo quando o plugin muda e o `checksums.txt` conferido contra o `SHA256SUMS` do release, D-197; criar e configurar o environment é do mantenedor), a 7 (`.github/pull_request_template.md`, D-198; a aceitação pede uma PR aberta) a 8 (`spec/TEMPLATE.md`, D-199), a 9 ("Rolling back a version" no README do plugin, ensaiada, D-200; a issue que o ensaio pede fica com o mantenedor) e a 10 (as skills `decision-entry`, `release` e `audit-rust` e o índice do changelog em ordem, D-201). Verificação final feita: 44 de 46 itens aprovados no relatório AINE (D-202). Faltam as partes do mantenedor das etapas 3, 5, 7 e 9 |
 | auditoria de 2026-10-04 (D-143, D-144) | os cinco defeitos mais graves e os achados médios corrigidos em TDD; ficam os baixos, o código morto e as simplificações (lista abaixo) |
 | achados baixos, área da CLI e dos hooks (D-147) | corrigidos em TDD, com o código morto e as simplificações da área; as outras áreas seguem |
 | achados baixos, núcleo MCP (D-148) | corrigidos em TDD, com as simplificações da área; seguem online, memória e eval |
@@ -72,26 +72,30 @@ cargo lint                  # o clippy do job default (alias em .cargo/config.to
   `ripwire` (última release, D-188) e o nextest antes de chamar o script.
 - **Release** (`.github/workflows/release.yml`, D-160): só numa tag `v*` igual à versão do
   `Cargo.toml`. Chama o `rust.yml` e espera a aprovação do environment `release` antes do
-  primeiro job que escreve (D-197; só depois que o mantenedor configurar o revisor no GitHub,
-  até lá o environment existe sem proteção), compila os quatro alvos e publica tarballs e `SHA256SUMS`. A
-  ordem de publicar uma versão está no README do plugin ("Publishing a version"): os hashes entram
-  no `scripts/checksums.txt` depois do release, num PR.
+  primeiro job que escreve (D-197). Em 2027-01-01 o repositório não tinha nenhum environment:
+  o `release` ainda não foi criado, e o workflow o declara mesmo assim. Compila os quatro alvos
+  e publica tarballs e `SHA256SUMS`. A ordem de publicar uma versão está no README do plugin
+  ("Publishing a version"): os hashes entram em `integrations/claude-code/scripts/checksums.txt`
+  depois do release, num PR.
 - **`cargo-deny`:** agendado às segundas no `master` (`supply-chain.yml`), nunca em PR (D-108).
 - **Ignorados:** precisam de algo externo — modelo local (`RIPWIRE_BROKER_TEST_MODEL`), chave do
   provider (`RIPWIRE_BROKER_JEV_API_KEY`) ou um benchmark. O SLO do `hook --memory` também é medição manual em
   release (`the_hook_overhead_meets_the_slo`). Ele lê o tempo que o hook mede em si mesmo, nas linhas
   `collect` do `debug.log` (D-170).
 - **Ao vivo** (`tests/online_live.rs`, com `--ignored`): perguntam ao Jev, ou à Cloudflare com
-  `RIPWIRE_BROKER_LIVE_PROVIDER=cloudflare` e `RIPWIRE_BROKER_LIVE_ACCOUNT_ID`. Com o padrão anterior
-  `clef-flash`, `a_real_provider_classifies_the_synthetic_corpus` reprova (D-166); passa com
-  `RIPWIRE_BROKER_LIVE_MODEL=clef`.
+  `RIPWIRE_BROKER_LIVE_PROVIDER=cloudflare` e `RIPWIRE_BROKER_LIVE_ACCOUNT_ID`. Sem
+  `RIPWIRE_BROKER_LIVE_MODEL`, o teste usa o modelo padrão do provider: `jev-1.16.0` na TypeSafe
+  (D-207) e `clef-2` na Cloudflare (D-208). A medição anterior com `clef-flash` reprovava
+  `a_real_provider_classifies_the_synthetic_corpus` (D-166).
 
 ## Onde está o quê
 
 - **`src/broker.rs`:** o núcleo (roteamento, orçamento, deduplicação, sessão).
 - **`src/mcp.rs`:** a fachada MCP.
 - **`src/upstream.rs` e `src/supervise.rs`:** o cliente do ripwire e o limite de memória.
-- **`src/hook.rs` e `src/state.rs`:** os hooks e o estado de sessão em disco.
+- **`src/hook.rs` e `src/state.rs`:** os hooks e o estado de sessão em disco. O `PreToolUse`
+  devolve uma vez o contexto que o Grok não entregou no prompt. Com `--memory`, o prompt lê o
+  snapshot local pela seleção determinística (D-211).
 - **`src/worktree.rs`:** a impressão digital do `git status` que diz ao hook se um comando do shell
   mudou arquivos (D-129). Com prazo, teto de entradas e desligamento pela sessão; o hook a dispensa
   quando o próprio Claude Code manda a lista de arquivos (`bashEditDiff`, D-131).
@@ -358,8 +362,9 @@ entrada no `spec/changelog.md` e atualiza a T5.3 em `spec/plan/jev-mem-plan.md`.
   0,89 (IC 0,82 a 1,02); latência sem piora. O classificador recusa metade das leituras
   relevantes (21 entregues em 43); com entrega, 0,92. Uma nota com muitas fontes passa da parte
   da memória e sai `budget_omitted`. O `ripwire-eval` lê o Codex (`{codex_mcp}`), mas a rodada do
-  Codex parou no limite de uso (4 pares válidos). Próximos pontos: a pergunta de relevância, a
-  regra para a nota grande, limpar o graft da base do corpus, refazer a etapa 3.
+  Codex parou no limite de uso (4 pares válidos). O D-210 corrigiu o guarda, isolou o Codex,
+  passou a cortar `sources` da nota grande e trocou a pergunta de relevância. O `ceci_app` vivo
+  já não traz o graft. Falta refazer as etapas 2 e 3, em rodada paga.
 - **A memória aceita entra no orçamento (D-184).** Contrato novo do §10.9: dentro da parte dela
   (3 registros, 600 tokens, 20%), a memória entra mesmo com o orçamento cheio e os itens de menor
   prioridade cedem, corpo primeiro; riscos e testes nunca. Conferência real: 4 notas aceitas, 4
@@ -406,6 +411,11 @@ entrada no `spec/changelog.md` e atualiza a T5.3 em `spec/plan/jev-mem-plan.md`.
   a consulta ao Ripwire, e nada feito até aqui mexe nela.
 - **A chave:** `RIPWIRE_BROKER_JEV_API_KEY` guarda a credencial de um provider por vez: confira
   qual está lá antes de uma chamada real.
+- **D-209, ainda aberto:** o ripwire 0.6.8 ficou mais lento que o 0.6.5 no gate de conclusão, e
+  isso não foi reportado ao ripwire. A diferença entre o hook e a tool quente, além dos 8 a 18 ms
+  de começar frio, não foi decomposta. A medição confirma a recusa de um daemon só para os hooks.
+- **GitHub, conferido em 2027-01-01:** `secret_scanning` e `secret_scanning_push_protection`
+  estão desligados; não há environment `release`; o único ruleset é o de branch `protect`.
 - **Fase 6:** inteira. A política de falhar em CI com `strict=true` (§21.4) depende dela.
 - **`sha2` preso abaixo de 0.11** no `dependabot.yml` (D-119). Revisto no D-167: o `rust-mcp-sdk`
   mais novo ainda é o 2.0.0 pinado, com `sha2` 0.10. Quem mover o SDK revê essa linha na mesma decisão.
