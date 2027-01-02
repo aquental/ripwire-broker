@@ -217,7 +217,7 @@ impl WorkspaceReader {
         if bytes[..bytes.len().min(8000)].contains(&0) {
             return Err(Ineligible::Binary);
         }
-        let content_hash = format!("sha256:{:x}", Sha256::digest(&bytes));
+        let content_hash = format!("sha256:{}", crate::hex_lower(Sha256::digest(&bytes)));
         let text = String::from_utf8(bytes).map_err(|_| Ineligible::NotUtf8)?;
         if text.contains("-----BEGIN") && text.contains("PRIVATE KEY-----") {
             return Err(Ineligible::PrivateKey);

@@ -65,7 +65,7 @@ pub fn state(workdir: &Path, file: &str) -> Option<Vec<u8>> {
     use sha2::{Digest, Sha256};
     std::fs::read(workdir.join(file))
         .ok()
-        .map(|bytes| Sha256::digest(bytes).to_vec())
+        .map(|bytes| Sha256::digest(bytes).as_slice().to_vec())
 }
 
 /// Files that differ from `base` in the working tree, whatever the agent committed meanwhile,

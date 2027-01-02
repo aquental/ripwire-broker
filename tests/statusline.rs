@@ -1149,8 +1149,11 @@ fn the_session_lock_does_not_follow_a_symlink() {
     let dir = tempfile::tempdir().unwrap();
     let victim = dir.path().join("victim");
     let lock = dir.path().join(format!(
-        "{:x}.lock",
+        "{}.lock",
         <sha2::Sha256 as sha2::Digest>::digest(b"s")
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
     ));
     std::os::unix::fs::symlink(&victim, &lock).unwrap();
     assert!(StateStore::new(dir.path().to_path_buf()).lock("s").is_err());

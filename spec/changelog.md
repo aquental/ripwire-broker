@@ -215,6 +215,8 @@
 | 2027-01-01 23:07 | O hook com `--memory` lê o snapshot local pela seleção determinística e pode entregar a nota no prompt, sem HTTP e sem credencial. | [D-211](#d-211--o-hook-com---memory-entrega-a-nota-pela-leitura-determinística) |
 | 2027-01-02 00:11 | Os testes ao vivo chamam só `jev-1.16.0` na TypeSafe e `clef-2` na Cloudflare. As duas rodadas passaram; o Clef lê `RIPWIRE_BROKER_CLEF_API_KEY`. | [D-212](#d-212--os-testes-ao-vivo-chamam-só-jev-1160-e-clef-2) |
 | 2027-01-02 00:17 | Um teste ao vivo compara `jev-1.16.0` e `clef-2` no mesmo corpus sintético. As probabilidades diferem; as decisões e o Choice coincidem. | [D-213](#d-213--um-teste-ao-vivo-compara-jev-1160-e-clef-2) |
+| 2027-01-02 00:55 | O `rust-mcp-sdk` pinado passa a 2.4.0 e o `sha2` a 0.11, porque o SDK novo já traz o 0.11. As crates do aviso de 2026-12-29 sobem para as versões corrigidas, e `cargo deny check advisories` passa. | [D-214](#d-214--o-sdk-sobe-para-240-e-o-sha2-para-011) |
+| 2027-01-02 01:07 | Remedido: o ripwire 0.6.8 continua mais lento que o 0.6.5 no gate de conclusão, e o 0.7.3 também. O intervalo entre o hook e a tool quente é o caminho frio da mesma chamada. O reporte ao ripwire continua com o mantenedor. | [D-215](#d-215--o-ripwire-073-não-recupera-o-gate-e-o-intervalo-do-hook-é-o-caminho-frio) |
 
 ---
 
@@ -10207,3 +10209,95 @@ Rodada de 2027-01-02, conteúdo sintético:
 As cinco decisões e o Choice coincidiram. Numa chamada anterior o Jev deu 0,68 ao
 arquivo de teste; o Clef repetiu 0,8602. A maior diferença desta rodada foi 0,23,
 na admissão do teste. `--online` continua experimental até o A/B.
+
+## D-214 — O SDK sobe para 2.4.0 e o `sha2` para 0.11
+
+**Data:** 2027-01-02 00:55.
+
+O mantenedor pediu para atacar as dívidas registradas no handoff. Duas delas eram
+de dependência: o `sha2` preso abaixo de 0.11 enquanto o SDK pinado trazia o 0.10
+([D-114](#d-114--o-sha2-011-é-recusado-e-uma-premissa-minha-estava-errada),
+[D-119](#d-119--pendências-do-handoff-sha2-no-dependabot-e-links-dos-planos),
+[D-167](#d-167--código-sem-uso-mutex-no-drop-diagrama)), e as crates que o
+`cargo audit` de 2026-12-29 apontou ([D-206](#d-206--a-versão-do-snapshot-não-sai-da-thread-assíncrona-depois-da-medição)).
+
+**O que muda.** O pin passa de `rust-mcp-sdk = "=2.0.0"` para `=2.4.0`. O changelog
+do SDK, de 2.0.1 a 2.4.0, não muda o protocolo: a migração para o MCP `2026-07-28`
+continua a do 2.0.0. O 2.4.0 depende de `sha2` 0.11, então o nosso `sha2` sobe
+junto, para 0.11.3, e a linha que recusava o 0.11 sai do `dependabot.yml`. O SDK
+continua ignorado pelo Dependabot (D-108).
+
+No `sha2` 0.11 o digest deixou de implementar `LowerHex`. O
+[D-114](#d-114--o-sha2-011-é-recusado-e-uma-premissa-minha-estava-errada) dizia que
+o 0.11 não mudava o digest; essa premissa não vale para esta versão. Os hex passam
+por `hex_lower`, e os bytes do digest seguem os mesmos.
+
+No lockfile: `rustix` 1.1.5 → 1.1.7 (RUSTSEC-2026-0486), `url` 2.5.8 → 2.5.9
+(RUSTSEC-2026-0592), `quinn-proto` 0.11.18 → 0.11.19, `quinn-udp` 0.5.15 → 0.5.16
+(RUSTSEC-2026-0538), e `pin-project-lite` 0.2.17 → 0.2.19, que estava yanked.
+`cargo deny --all-features check advisories` passa. O build padrão continua sem
+crate de rede.
+
+**Testes.** `cargo test --locked --offline` e `cargo test --locked --offline --features online`
+passaram, inclusive `mcp_surface` com o SDK novo e
+`a_client_of_an_older_mcp_initializes_lists_and_calls`. `cargo clippy` com
+`-D warnings` passou nos dois builds.
+
+**O que continua.** O D-209 (o 0.6.8 mais lento, ainda sem reporte ao ripwire, e o
+intervalo hook contra tool quente sem decomposição), as simplificações do D-143, o
+cache de decisões da leitura de memória, e o braço `broker-plugin` do eval, que o
+[D-162](#d-162--trabalho-futuro-o-braço-broker-plugin-do-eval) deixa para depois da
+P8.
+
+## D-215 — O ripwire 0.7.3 não recupera o gate, e o intervalo do hook é o caminho frio
+
+**Data:** 2027-01-02 01:07.
+
+O [D-209](#d-209--hook-frio-contra-mcp-quente-e-o-ripwire-068-contra-o-065) deixou
+duas coisas abertas: o 0.6.8 mais lento que o 0.6.5, ainda sem reporte ao ripwire,
+e o intervalo entre o hook e a tool quente sem decomposição. O mantenedor pediu
+para atacar as dívidas registradas. Na hora da medição, o ripwire instalado era o
+0.6.8; a última release era a 0.7.3.
+
+**Como foi medido.** Apple M3, macOS 27.3.1, broker release deste working tree
+(SDK 2.4.0). Workspace: clone deste repositório, 376 arquivos rastreados, com uma
+linha trocada em `src/budget.rs` a cada rodada. Binários das releases, `sha256`
+conferido, fora do `PATH`. Mediana de 11 rodadas, depois de um aquecimento. Cada
+hook rodou sozinho, numa sessão nova. Cada tool MCP rodou sozinha, num servidor
+quente, depois da mesma edição, com o orçamento que o hook usa: 1500 no prompt,
+800 na edição, 1800 na conclusão. Os scripts ficaram fora do repositório. A carga
+média ficou entre 4 e 6. Os números não se comparam com a tabela do D-209, que
+usou outro workspace e outra ordem de chamadas.
+
+| p50, ms | 0.6.5 | 0.6.8 | 0.7.3 |
+| --- | --- | --- | --- |
+| hook `user-prompt-submit` | 131 | 130 | 187 |
+| hook `post-tool-use` | 175 | 179 | 215 |
+| hook `stop` | 861 | 1008 | 1053 |
+| MCP quente `context_for_task` | 87 | 93 | 138 |
+| MCP quente `context_after_edit` | 123 | 134 | 158 |
+| MCP quente `context_before_finish` | 818 | 987 | 942 |
+
+O 0.6.8 continua no mesmo nível do 0.6.5 no prompt e na edição, e mais lento no
+gate: cerca de 17% no `stop` e 21% no `context_before_finish` quente. O 0.7.3 é
+mais lento que o 0.6.5 nos três momentos. No gate ele fica entre o 0.6.5 e o
+0.6.8: 942 ms contra 818 e 987. Duas passadas anteriores, com as três tools na
+mesma rodada e o orçamento padrão das tools, bateram em cerca de 1% e mostraram a
+mesma ordem.
+
+**O intervalo.** No 0.7.3, o hook ficou 49 ms acima da tool quente no prompt, 57 ms
+na edição e 111 ms na conclusão. Começar o processo do broker custa cerca de 3 ms,
+o `ripwire --version` da sessão nova cerca de 5 ms, e o `git status` do fingerprint
+cerca de 8 ms. O resto é começar o ripwire: a primeira chamada do servidor, menos
+a quente, ficou em 48 ms no prompt, 38 ms na edição e 123 ms na conclusão. Quando
+a tool quente é a primeira chamada depois da edição, o hook não guarda um trabalho
+grande por explicar. O D-209 media as três tools na mesma rodada: a primeira
+pagava o reíndice, e a edição e a conclusão quentes pareciam baratas demais.
+
+Isso confirma de novo a recusa do [D-105](#d-105--a-versão-do-ripwire-deixa-de-custar-um-processo-por-evento-de-hook).
+Um daemon só para os hooks pouparia o caminho frio, dezenas de milissegundos, e o
+gate continua perto de 1 s nos dois caminhos.
+
+**O que continua.** O reporte ao ripwire. A regressão do gate, vista no 0.6.8,
+não sumiu no 0.7.3, e o 0.7.3 ainda atrasou o prompt e a edição. Abrir a issue no
+repositório do ripwire é do mantenedor.

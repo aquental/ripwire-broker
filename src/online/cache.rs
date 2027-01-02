@@ -49,7 +49,10 @@ pub fn key(p: &KeyParts) -> Key {
         h.update((part.len() as u64).to_le_bytes());
         h.update(part.as_bytes());
     }
-    h.finalize().into()
+    h.finalize()
+        .as_slice()
+        .try_into()
+        .expect("SHA-256 is 32 bytes")
 }
 
 #[derive(Debug, Clone, PartialEq)]

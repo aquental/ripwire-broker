@@ -1,7 +1,7 @@
 # Handoff — ripwire-broker
 
 Estado em 2027-01-02, até o
-[D-213](spec/changelog.md#d-213--um-teste-ao-vivo-compara-jev-1160-e-clef-2).
+[D-215](spec/changelog.md#d-215--o-ripwire-073-não-recupera-o-gate-e-o-intervalo-do-hook-é-o-caminho-frio).
 Quem é agente começa pelo [`AGENTS.md`](AGENTS.md): comandos, regras e o que pede o mantenedor.
 O passo a passo de cada teste que falta está em
 [`spec/plan/roteiro-testes-pendentes.md`](spec/plan/roteiro-testes-pendentes.md).
@@ -38,7 +38,7 @@ da Cloudflare). O PRD vigente é
 | achados baixos, memória, primeira parte (D-150) | sete corrigidos em TDD, entre eles o worker esperando o store no pool bloqueante (grupo 3) |
 | achados baixos, memória (segunda parte) e eval (D-151) | corrigidos em TDD, com o pânico do worker, o `is_error` de infraestrutura e o prompt que segurava o timeout (grupo 3); o `connected` conferido num init real |
 | leitor do workspace por `openat` (D-152) | cada componente aberto relativo ao anterior, sem seguir link, pela crate `rustix`: um diretório trocado por link depois das conferências não leva mais para fora do workspace |
-| auditoria Rust (D-205, D-206, [plano](spec/plan/audit.md)) | os cinco achados corrigidos em TDD e mesclados na PR #158: o vigia distingue falha de `ps` de filho ausente, `memory drain` sai 1 quando a ingestão fica incompleta, a versão do snapshot usa `read_checked` fora do mutex, símbolos de código distintos na mesma linha não se anulam, e `next_step` respeita o teto de 100.000 e o schema de cada tool. `spawn_blocking` na leitura da versão foi medido e recusado (D-206). Ficam com o mantenedor as crates apontadas pelo `cargo audit` |
+| auditoria Rust (D-205, D-206, [plano](spec/plan/audit.md)) | os cinco achados corrigidos em TDD e mesclados na PR #158: o vigia distingue falha de `ps` de filho ausente, `memory drain` sai 1 quando a ingestão fica incompleta, a versão do snapshot usa `read_checked` fora do mutex, símbolos de código distintos na mesma linha não se anulam, e `next_step` respeita o teto de 100.000 e o schema de cada tool. `spawn_blocking` na leitura da versão foi medido e recusado (D-206). As crates do `cargo audit` de 2026-12-29 foram atualizadas no D-214; `cargo deny check advisories` passa |
 | revisão de 2026-10-04 (D-146) | os cinco achados de maior impacto em produção corrigidos em TDD (leitura do online fora da thread assíncrona, TOCTOU do leitor, chave fora dos processos filhos, prazo no `ripwire --version`, erros do worker de memória no stderr); os demais ficam na lista abaixo |
 | plugin do Claude Code ([plano](spec/plan/mod-plan.md), §25 do PRD) | Etapas 1 e 2 implementadas (D-158, D-159): `integrations/claude-code/` é o plugin e o mod (`hooks/register.ts`, testes em `integrations/claude-code/tests/`, `claude plugin test integrations/claude-code`, Claude Code 2.1.292), a raiz é o marketplace `aquental`. Release `v0.1.0` publicado pelo `release.yml` e fixado no `checksums.txt` (D-160). Mods sem variável de early access desde o 2.1.292 (D-161); o `register.ts` e o kit tipados com as declarações do host, e `MultiEdit` como `/^MultiEdit$/` no matcher, porque o literal quebrava a inferência nos tipos do 2.1.295 (#83); o braço `broker-plugin` do eval é trabalho futuro (D-162). O que falta é do mantenedor, listado no §5a do plano: verificações numa sessão real (P1, P2, P6, P7), instalar pelo marketplace (P3), medir (P8); depois a T3.4 e a T6.1 |
 | `--memory` · memória persistente ([PRD](docs/jev-mem-prd.md), [plano](spec/plan/jev-mem-plan.md)) | Fases 0 a 5 feitas (D-136 a D-142): store, coleta pelas tools e pelos hooks, comandos locais, worker de enriquecimento no `serve --memory`, `memory drain --online`, a leitura em `context_for_task` (`memories[]`, `provenance.memory`, seção legível no texto MCP), a consolidação (cadência de 20 enriquecimentos ou 24 h, decisões e ligações por par, nota derivada pelo `--summarizer-cmd` só com o gate de 0,85) e o instrumento da avaliação (`--memory-selection deterministic`, braços `broker-memory` e `broker-memory-deterministic`, sequências no corpus, custo da memória no relatório). A T2.0 (Choice no modelo pinado) rodou com a chave real. A T3.12, o texto enriquecido das observações (`memory-observation/v2`, PRD v0.4 §5.2, D-171), está implementada e sozinha não é entregue (D-172). A entrega vem da T3.13 (D-173, PRD v0.5): `context_before_finish` aceita `note`, uma ou duas frases do agente, guardadas como nota `host_supplied`; no cenário do roteiro ela teve 0,77 e foi entregue. Pendente: a T3.11, validar num Claude Code e num Codex reais que os hosts usam as memórias. Os hooks com `--memory` leem o snapshot local pela seleção determinística e podem trazer a nota, sem HTTP (D-211); a leitura julgada pelo Jev continua só no `serve`. A T5.3, a rodada da avaliação, teve as etapas 0 a 3 (D-182 a D-187): `--memory` **não é promovido** (o braço B não passa no gate de custo) e a rodada do Codex ficou inconclusiva. O instrumento foi corrigido (D-210); as rodadas pagas dos itens 6 e 7 não foram refeitas. Como continuar está [abaixo](#em-andamento-a-rodada-da-memória-t53-como-continuar). Fase 6 (fechamento) não começada; **experimental**. Para acompanhar ao vivo: `--memory-debug-log` (D-164), uma linha por evento em `debug.log` ao lado do store, escrita pelo servidor, pelos hooks e pelos comandos, para `tail -F`. A leitura faz o routing junto com o primeiro scoring e não pergunta se deve parar sem evidência (D-165): 1–2 requests, cabendo nos 850 ms. Num A/B da leitura com store sintético a seleção não mudou e a mediana caiu de 782 para 524 ms |
@@ -417,14 +417,17 @@ entrada no `spec/changelog.md` e atualiza a T5.3 em `spec/plan/jev-mem-plan.md`.
   a consulta ao Ripwire, e nada feito até aqui mexe nela.
 - **A chave:** `RIPWIRE_BROKER_JEV_API_KEY` guarda a credencial de um provider por vez: confira
   qual está lá antes de uma chamada real.
-- **D-209, ainda aberto:** o ripwire 0.6.8 ficou mais lento que o 0.6.5 no gate de conclusão, e
-  isso não foi reportado ao ripwire. A diferença entre o hook e a tool quente, além dos 8 a 18 ms
-  de começar frio, não foi decomposta. A medição confirma a recusa de um daemon só para os hooks.
+- **D-209 e D-215:** remedido em 2027-01-02. O 0.6.8 continua mais lento que o 0.6.5 no gate, e o
+  0.7.3 também, além de atrasar o prompt e a edição. O intervalo entre o hook e a tool quente é o
+  caminho frio da mesma chamada. Falta o reporte ao ripwire, que é do mantenedor. A medição
+  confirma a recusa de um daemon só para os hooks. Em 2027-01-02 o ripwire do `PATH` nesta
+  máquina passou a ser o 0.7.3; o 0.6.8 ficou em `~/.local/bin/ripwire-0.6.8`.
 - **GitHub, conferido em 2027-01-01:** `secret_scanning` e `secret_scanning_push_protection`
   estão desligados; não há environment `release`; o único ruleset é o de branch `protect`.
 - **Fase 6:** inteira. A política de falhar em CI com `strict=true` (§21.4) depende dela.
-- **`sha2` preso abaixo de 0.11** no `dependabot.yml` (D-119). Revisto no D-167: o `rust-mcp-sdk`
-  mais novo ainda é o 2.0.0 pinado, com `sha2` 0.10. Quem mover o SDK revê essa linha na mesma decisão.
+- **`sha2` e o SDK** (D-214): o `rust-mcp-sdk` pinado é o 2.4.0, com `sha2` 0.11. A linha que
+  recusava o 0.11 saiu do `dependabot.yml`. O SDK continua ignorado pelo Dependabot: o pin só
+  se move por decisão.
 - **Auditoria de 2026-10-04, o que ficou:** o código sem uso saiu no D-167, que lista o que ficou e
   por quê (costuras de teste, `Role::{Config, Test, Risk}` reservados no schema v1,
   `Outcome::Failed`). Seguem as simplificações maiores do D-143 (`read_with`, `commit_*`, batches de

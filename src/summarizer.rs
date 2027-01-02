@@ -79,7 +79,7 @@ impl CommandSummarizer {
             if !status.success() {
                 return Err(format!("{} exited with {}", vargv[0], status));
             }
-            let digest = format!("{:x}", Sha256::digest(&stdout));
+            let digest = crate::hex_lower(Sha256::digest(&stdout));
             model_id = format!("{model_id} @{}", &digest[..16]);
         }
         Ok(Self {

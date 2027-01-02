@@ -2605,10 +2605,10 @@ fn hook_stats_aggregates_sessions_without_content() {
     for leak in [
         "fp-",
         "sess-",
-        &format!(
-            "{:x}",
-            <sha2::Sha256 as sha2::Digest>::digest(b"sess-older")
-        )[..12],
+        &<sha2::Sha256 as sha2::Digest>::digest(b"sess-older")
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()[..12],
     ] {
         assert!(
             !out.contains(leak) && !text.contains(leak),
@@ -5542,8 +5542,13 @@ fn a_session_state_that_is_a_fifo_or_a_link_reads_as_fresh() {
     use sha2::{Digest, Sha256};
     let dir = tempfile::tempdir().unwrap();
     let name = |id: &str| {
-        dir.path()
-            .join(format!("{:x}.json", Sha256::digest(id.as_bytes())))
+        dir.path().join(format!(
+            "{}.json",
+            Sha256::digest(id.as_bytes())
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>()
+        ))
     };
     assert!(
         Proc::new("mkfifo")
@@ -5560,9 +5565,13 @@ fn a_session_state_that_is_a_fifo_or_a_link_reads_as_fresh() {
         ..Default::default()
     };
     elsewhere.save("x", &paused).unwrap();
-    let real = outside
-        .path()
-        .join(format!("{:x}.json", Sha256::digest(b"x")));
+    let real = outside.path().join(format!(
+        "{}.json",
+        Sha256::digest(b"x")
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    ));
     assert!(elsewhere.load("x").opted_out);
     std::os::unix::fs::symlink(&real, name("link")).unwrap();
     let store = ripwire_broker::state::StateStore::new(dir.path().to_path_buf());

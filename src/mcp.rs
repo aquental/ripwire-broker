@@ -1,4 +1,4 @@
-//! MCP facade (rust-mcp-sdk 2.0.0): three tools and one status resource over stdio.
+//! MCP facade (rust-mcp-sdk 2.4.0): three tools and one status resource over stdio.
 //! The only module that knows about the SDK's server types; the core stays SDK-agnostic.
 
 use crate::broker::{
