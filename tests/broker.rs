@@ -3111,6 +3111,56 @@ async fn risks_and_tests_are_never_evicted_to_make_room_for_memory() {
 }
 
 #[tokio::test]
+async fn a_memory_over_its_share_drops_sources_before_the_note() {
+    use ripwire_broker::budget::{add_memories, estimate_tokens};
+    use ripwire_broker::model::{MemoryItem, MemorySource, Untrusted};
+    let mut env = task_envelope(10_000).await;
+    env.budget.requested_tokens = 10_000;
+    let text = "In src/auth.py, validate_token now rejects an expired token at the user's request.";
+    let sources: Vec<MemorySource> = (0..24)
+        .map(|n| MemorySource {
+            path: format!("src/very/long/path/to/file_{n:02}.rs"),
+            sha256: format!("sha256:{}", "ab".repeat(32)),
+        })
+        .collect();
+    let item = MemoryItem {
+        id: "note".into(),
+        text: Untrusted {
+            untrusted_repository_data: text.into(),
+        },
+        kind: "host_supplied".into(),
+        sources: sources.clone(),
+        observed_at_ms: 0,
+        time_basis: "observation".into(),
+        basis: "deterministic_rank",
+        derived_from: vec![],
+        stale: false,
+        why_included: "matched".into(),
+        scores: None,
+    };
+    let mut fat = env.clone();
+    fat.memories.push(item.clone());
+    let cap = 600;
+    assert!(
+        estimate_tokens(&fat).saturating_sub(estimate_tokens(&env)) > cap,
+        "the sources alone put the note over its share"
+    );
+
+    let fit = add_memories(&mut env, vec![item], &|_| false);
+    assert_eq!(fit.delivered, ["note"], "the note stays");
+    assert_eq!(env.memories.len(), 1);
+    assert_eq!(
+        env.memories[0].text.untrusted_repository_data, text,
+        "the note's text is what a later session reads"
+    );
+    assert!(
+        env.memories[0].sources.len() < sources.len(),
+        "sources give way before the note"
+    );
+    assert!(!env.memories[0].sources.is_empty(), "some sources remain");
+}
+
+#[tokio::test]
 async fn items_that_could_not_make_enough_room_are_put_back() {
     use ripwire_broker::memory::retrieve::{self, StopReason};
     let read = read_of(1, 20, StopReason::Sufficient);

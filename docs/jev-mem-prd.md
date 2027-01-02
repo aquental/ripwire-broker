@@ -284,7 +284,7 @@ Contrato público TypeSafe consultado: Choice usa `type=choice`, `instructions` 
 
 Decisão Rust proposta: `Decision::Noul { probability }`, `Decision::Choice { selected, probabilities, confidence }`, ou `Unknown { reason }`. Validar modelo pinado, IDs únicos/conhecidos, correspondência de tipo, scores finitos em `[0,1]`; em Choice validar opções exatas, selecionada presente e soma com tolerância proposta `1e-3`. Não renormalizar silenciosamente. Campo ausente/inválido afeta sua decisão; erro global de modelo/IDs invalida o batch. Somente conjuntos completos autorizam uma transação de par.
 
-Prompts novos `memory-prompts/v1`, independentes de `notes/v1` e do rescore. Cada instrução nomeia os campos do estado; IDs de pergunta não substituem instruções. Incluir critérios true/false explícitos e guidance de dados não confiáveis. Nenhuma pergunta usa a resposta de outra no mesmo batch.
+Prompts `memory-prompts/v2` (a v1 ficou no D-138; a pergunta de relevância mudou no D-210), independentes de `notes/v1` e do rescore. Cada instrução nomeia os campos do estado; IDs de pergunta não substituem instruções. Incluir critérios true/false explícitos e guidance de dados não confiáveis. Nenhuma pergunta usa a resposta de outra no mesmo batch.
 
 | Etapa | Estado admitido | Perguntas e critério semântico |
 |---|---|---|

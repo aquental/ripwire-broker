@@ -82,8 +82,9 @@ context is no longer in your conversation (for example after compaction), call a
 - `provenance.memory` says why the read stopped. `memory_cold`, `memory_unavailable` and
   `memory_incomplete` mean history was missing; say so and continue with the structural context. Do
   not invent a memory.
-- Hooks collect observations for `--memory`, but they do not deliver `memories` today. If you need
-  prior-session history and the injected hook block has none, call `context_for_task`.
+- Hooks with `--memory` read the local store with the deterministic ranking and do not call the
+  classifier. If you need prior-session history and the injected hook block has none, call
+  `context_for_task`.
 - Automatic observations describe what was analysed. The note you leave at `context_before_finish`
   is what a later session can actually use. Write it whenever you changed code.
 

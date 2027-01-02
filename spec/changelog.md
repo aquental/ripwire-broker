@@ -211,6 +211,8 @@
 | 2026-12-31 18:46 | O padrão da TypeSafe passa a `jev-1.16.0` para alinhar a execução ao README. A gravação histórica mantém o modelo usado na coleta. | [D-207](#d-207--o-modelo-padrão-da-typesafe-passa-a-jev-1160) |
 | 2026-12-31 19:07 | O broker usa `clef-2` por padrão na Cloudflare e mantém `clef` e `clef-flash` para configurações explícitas. | [D-208](#d-208--o-clef-2-passa-a-ser-o-padrão-da-cloudflare) |
 | 2027-01-01 22:33 | Medido em 2026-10-22: o ripwire 0.6.8 não é mais rápido que o 0.6.5, e começar o ripwire frio custa cerca de 8 a 18 ms, o que confirma a recusa do D-105 de um daemon só para os hooks. O intervalo entre o hook e a tool quente, além desse custo, ficou sem decomposição. | [D-209](#d-209--hook-frio-contra-mcp-quente-e-o-ripwire-068-contra-o-065) |
+| 2027-01-01 23:07 | A T5.3 corrige o guarda de contaminação, isola o Codex das skills do usuário, corta `sources` antes de descartar uma nota grande e troca a pergunta de relevância, sem mexer na barra de 0,60. As rodadas pagas não foram refeitas. | [D-210](#d-210--a-t53-corrige-o-guarda-o-codex-a-nota-grande-e-a-pergunta-de-relevância) |
+| 2027-01-01 23:07 | O hook com `--memory` lê o snapshot local pela seleção determinística e pode entregar a nota no prompt, sem HTTP e sem credencial. | [D-211](#d-211--o-hook-com---memory-entrega-a-nota-pela-leitura-determinística) |
 
 ---
 
@@ -10093,3 +10095,53 @@ a mesma pergunta, e o número pode refletir um resultado guardado, e não o cust
 o ripwire quente. Hoje, com perguntas e edições diferentes a cada rodada, o `context_for_task`
 quente custou 76 a 80 ms neste workspace. Não verifiquei qual das duas explicações vale para o
 D-019.
+
+## D-210 — A T5.3 corrige o guarda, o Codex, a nota grande e a pergunta de relevância
+
+O mantenedor pediu os itens 1 a 7 da continuação da T5.3. Os itens 2 a 5 são código deste
+repositório e entraram em TDD. Os itens 6 e 7 são rodadas pagas: o corpus não está aqui, e
+gastar a chave e a cota do Codex pede autorização. Não foram executados.
+
+**Item 1.** Em 2027-01-01 o `ceci_app` vivo, no commit `026abff`, já não tem o diretório
+`graft`, nem menção a graft no `AGENTS.md`, nem job de CI. O clone usado na rodada de
+2026-10-11 foi apagado. A base limpa entra quando o corpus for refeito. Nada desse
+repositório privado foi copiado para cá.
+
+**Item 2.** O guarda já olhava o programa executado, mas `command` é um invólucro e
+`command -v graft` virava `graft`. `command -v` e `command -V` passam a ser consulta, não
+execução. `cat ~/.agents/skills/ripwire-navigate/SKILL.md` já não era falso positivo: o
+programa é `cat`. `command graft ask` continua contaminação. Teste:
+`the_shell_guard_sees_through_option_values_keywords_and_exec_forms`.
+
+**Item 3.** Quando o programa da sessão é `codex`, o `ripwire-eval` troca `HOME` por um
+diretório da própria rodada, sem `.agents`, e põe `CODEX_HOME` no Codex home que a sessão
+herdou. A credencial continua alcançável; as skills e o `AGENTS.md` do usuário, não. Teste:
+`a_codex_session_does_not_see_the_users_home`.
+
+**Item 4.** O D-186 deixou a regra para o mantenedor. O pedido de implementar o item 4 adota
+a proposta: se a nota passa da parte da memória por causa de `sources`, `add_memories` tira
+fontes do fim até caber, e só então desiste. O texto da nota não é cortado. Teste:
+`a_memory_over_its_share_drops_sources_before_the_note`.
+
+**Item 5.** A barra de 0,60 não mudou. A pergunta de relevância era "contain a fact needed
+to answer query", e uma nota de trabalho não é uma resposta factual. Passa a perguntar se a
+memória registra uma mudança, uma decisão ou um fato de que a tarefa depende. A versão dos
+prompts passa a `memory-prompts/v2`, para não misturar com respostas da pergunta antiga.
+O efeito no gate de custo do braço B não foi medido: isso é o item 6.
+
+**Fica aberto.** Refazer a etapa 2 e a etapa 3, e medir mais dois repositórios. `--memory`
+continua experimental.
+
+## D-211 — O hook com `--memory` entrega a nota pela leitura determinística
+
+`spec/memory.md` registrava que os hooks coletam e não entregam `memories[]`, porque o hook
+não faz HTTP. A leitura determinística já existia para a avaliação (D-141): âncoras locais,
+sem classificador. O hook com `--memory` passa a ler o snapshot com essa seleção, prazo de
+850 ms e limite de pedidos zero. Um classificador que o hook nunca deve chamar devolve
+`NoKey` se for chamado: nada foi enviado.
+
+O teste `a_hook_with_memory_delivers_a_stored_note_and_never_opens_a_socket` grava uma nota
+com `memory add`, manda o prompt com `--memory` e um proxy que denuncia qualquer conexão, e
+exige a nota no contexto e nenhuma conexão. A leitura julgada pelo Jev continua só no
+`serve --online --memory`. O hook não enriquece e não pontua relevância. `--memory` continua
+experimental até a T5.3 e a T3.11.

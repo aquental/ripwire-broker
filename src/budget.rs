@@ -335,8 +335,18 @@ pub fn add_memories(
         let id = item.id.clone();
         let without = estimate_tokens(env);
         env.memories.push(item);
-        // Measured on the envelope itself: the item, its comma and the `memories` key.
-        let own = estimate_tokens(env).saturating_sub(without);
+        // A note with many sources can pass the share on the sources alone (D-186). The text
+        // is what a later session reads, so sources give way first, from the end.
+        let mut own = estimate_tokens(env).saturating_sub(without);
+        while used + own > cap {
+            let Some(last) = env.memories.last_mut() else {
+                break;
+            };
+            if last.sources.pop().is_none() {
+                break;
+            }
+            own = estimate_tokens(env).saturating_sub(without);
+        }
         let before = (env.items.clone(), env.budget.clone());
         if used + own > cap || !make_room(env, requested) {
             env.memories.pop();

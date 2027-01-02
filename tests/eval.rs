@@ -1139,6 +1139,10 @@ fn the_shell_guard_sees_through_option_values_keywords_and_exec_forms() {
         "if [ -f graft ]; then echo graft; fi",
         "bash -lc 'echo graft'",
         "xargs grep -n graft < files.txt",
+        // D-187: the guard matched the tool name anywhere in the command.
+        "cat ~/.agents/skills/ripwire-navigate/SKILL.md",
+        "command -v graft",
+        "command -V ripwire",
     ] {
         assert_eq!(
             Arm::None.contamination(&bash(innocent)),
@@ -1146,6 +1150,97 @@ fn the_shell_guard_sees_through_option_values_keywords_and_exec_forms() {
             "false alarm: {innocent}"
         );
     }
+    assert!(
+        Arm::None
+            .contamination(&bash("command graft ask x"))
+            .is_some(),
+        "command still runs the program it names"
+    );
+}
+
+#[test]
+fn a_codex_session_does_not_see_the_users_home() {
+    // `--ignore-user-config` leaves ~/.agents/skills and ~/.codex/AGENTS.md in reach (D-187).
+    let repo = common::sample_repo();
+    let head = git(repo.path(), &["rev-parse", "HEAD"]);
+    let work = tempfile::tempdir().unwrap();
+    let agent = work.path().join("codex");
+    let seen = work.path().join("seen");
+    common::write_executable(
+        &agent,
+        format!(
+            r#"#!/bin/sh
+cat > /dev/null
+printf 'HOME=%s\nCODEX_HOME=%s\n' "$HOME" "$CODEX_HOME" > "{}"
+echo '{{"type":"thread.started","thread_id":"t"}}'
+echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}'
+"#,
+            seen.display()
+        ),
+    );
+    let corpus = work.path().join("corpus.json");
+    std::fs::write(
+        &corpus,
+        json!({"tasks": [{
+            "id": "home", "repo": repo.path(), "base": head,
+            "prompt": "look",
+            "reference": {"files": ["src/auth.py"], "tests": []},
+            "check": "true"
+        }]})
+        .to_string(),
+    )
+    .unwrap();
+    let out = work.path().join("out");
+    let user_home = work.path().join("user-home");
+    std::fs::create_dir_all(user_home.join(".codex")).unwrap();
+    std::fs::create_dir_all(user_home.join(".agents/skills/ripwire-navigate")).unwrap();
+    let agent_cmd = format!("{} exec {{codex_mcp}}", agent.display());
+    let ran = Command::new(env!("CARGO_BIN_EXE_ripwire-eval"))
+        .args([
+            "run",
+            "--corpus",
+            corpus.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+            "--arms",
+            "none",
+            "--agent-cmd",
+            &agent_cmd,
+        ])
+        .env("HOME", &user_home)
+        .env_remove("CODEX_HOME")
+        .env_remove("RIPWIRE_BROKER_JEV_API_KEY")
+        .output()
+        .unwrap();
+    assert_eq!(
+        ran.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    let recorded = std::fs::read_to_string(&seen).unwrap();
+    let home = recorded
+        .lines()
+        .find_map(|l| l.strip_prefix("HOME="))
+        .unwrap_or("");
+    let codex_home = recorded
+        .lines()
+        .find_map(|l| l.strip_prefix("CODEX_HOME="))
+        .unwrap_or("");
+    assert_ne!(
+        home,
+        user_home.to_str().unwrap(),
+        "the session kept the user's home: {recorded}"
+    );
+    assert!(
+        !std::path::Path::new(home).join(".agents").exists(),
+        "the session home must not carry the user's skills: {recorded}"
+    );
+    assert_eq!(
+        codex_home,
+        user_home.join(".codex").to_str().unwrap(),
+        "credentials stay reachable through CODEX_HOME: {recorded}"
+    );
 }
 
 #[test]

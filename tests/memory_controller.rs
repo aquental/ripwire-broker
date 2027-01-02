@@ -5,7 +5,7 @@ use ripwire_broker::online::request::JevQuestionType;
 
 #[test]
 fn every_stage_names_its_state_fields_and_carries_the_untrusted_guidance() {
-    assert_eq!(prompts::VERSION, "memory-prompts/v1");
+    assert_eq!(prompts::VERSION, "memory-prompts/v2");
     assert_ne!(prompts::VERSION, ripwire_broker::notes::PROMPT_VERSION);
 
     let expected: [(Stage, &[&str], usize, usize); 8] = [
@@ -84,6 +84,16 @@ fn every_stage_names_its_state_fields_and_carries_the_untrusted_guidance() {
 
         for (name, q) in &questions {
             let text = &q.instructions;
+            if *name == "relevance" {
+                assert!(
+                    text.contains("prior change") && text.contains("query depends on"),
+                    "relevance asks whether the task depends on the memory, not only whether a fact answers a question: {text}"
+                );
+                assert!(
+                    !text.contains("fact needed to answer"),
+                    "the old question refused notes that record a requested change: {text}"
+                );
+            }
             assert!(
                 text.contains("true:") && text.contains("false:"),
                 "{stage:?}/{name}: explicit criteria"

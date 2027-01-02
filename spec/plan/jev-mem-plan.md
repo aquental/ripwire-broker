@@ -610,8 +610,11 @@ canônica); o runner ganha o campo `sequence` na T5.1.
   ([D-185](../changelog.md#d-185--o-ripwire-eval-mede-o-codex-e-leva-o-stop_reason-da-leitura-ao-registro)).
   **Etapa 3, inconclusiva ([D-187](../changelog.md#d-187--etapa-3-da-t53-a-rodada-do-codex-parou-no-limite-de-uso)):**
   o Codex bateu no limite de uso em 16 de 60 sessões e o guarda invalidou 9; sobraram 4 pares.
-  Abertos: a pergunta de relevância, a nota com muitas fontes que passa da parte da memória, a
-  base do corpus sem o graft, refazer a etapa 3, três repositórios.
+  O instrumento foi corrigido no [D-210](../changelog.md#d-210--a-t53-corrige-o-guarda-o-codex-a-nota-grande-e-a-pergunta-de-relevância):
+  o guarda olha o programa executado, a sessão do Codex ganha um `HOME` próprio, a nota grande
+  perde `sources` antes de sair, e a pergunta de relevância passou a `memory-prompts/v2`, com a
+  barra de 0,60 intacta. O `ceci_app` vivo já não traz o graft. Abertos: refazer as etapas 2 e 3
+  (rodadas pagas; o corpus não está neste repositório) e medir três repositórios.
 
 **Saída da Fase 5:** CA-16 coberto no instrumento (T5.0–T5.2); a rodada (T5.3) é manual; PR único.
 

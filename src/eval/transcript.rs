@@ -226,6 +226,14 @@ fn executables(words: &[String]) -> Vec<String> {
         let name = first.rsplit('/').next().unwrap_or(first);
         if WRAPPERS.contains(&name) {
             rest = tail;
+            // `command -v graft` looks the program up; it does not run it (D-187).
+            if name == "command"
+                && rest
+                    .iter()
+                    .any(|w| w == "-v" || w == "-V" || (w.starts_with('-') && w.contains('v')))
+            {
+                return vec![name.to_string()];
+            }
             while let Some((w, t)) = rest.split_first() {
                 if takes_value(name, w) {
                     rest = t.get(1..).unwrap_or_default();

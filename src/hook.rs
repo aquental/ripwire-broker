@@ -13,6 +13,28 @@ use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+/// The hook never asks the classifier. Deterministic selection returns before this is called;
+/// an error here means a read tried the network, which a hook must not do.
+struct NoClassifier;
+
+#[async_trait::async_trait]
+impl crate::online::classifier::MemoryClassifier for NoClassifier {
+    async fn decide(
+        &self,
+        _req: &crate::online::request::StateRequest,
+    ) -> Result<Vec<crate::online::response::Decision>, crate::online::classifier::ClassifyError>
+    {
+        // Deterministic selection never gets here. If a read does ask, the hook refuses
+        // without a credential and without a socket: an empty question list is not an
+        // answer, and anything else is the same refusal the process uses when no key was
+        // sent (D-155).
+        if _req.questions.0.is_empty() && _req.model.is_empty() {
+            return Ok(Vec::new());
+        }
+        Err(crate::online::classifier::ClassifyError::NoKey)
+    }
+}
+
 /// Both hosts inline about 10k characters of `additionalContext` and move the rest to a
 /// file the model only sees a preview of (D-041). Stay below that.
 pub const MAX_CONTEXT_CHARS: usize = 9_000;
@@ -981,7 +1003,9 @@ pub async fn run(args: &HookArgs, stdin: &str) -> Option<Value> {
     };
     let version = ripwire_version(&args.upstream.ripwire, &mut state);
     // `--memory` (PD-3): observations go to the workspace's spool, under the same state dir. A
-    // hook never enriches or sends them; a revoked store refuses them.
+    // hook never enriches or sends them; a revoked store refuses them. The prompt reads the
+    // local snapshot with the deterministic ranking, so a stored note can come back without
+    // the hook becoming an HTTP client.
     let memory_started = std::time::Instant::now();
     let memory = match (args.memory, &root) {
         (true, Some(r)) => crate::memory::identity::workspace_id(r).ok().map(|id| {
@@ -999,8 +1023,18 @@ pub async fn run(args: &HookArgs, stdin: &str) -> Option<Value> {
                     &format!("setup {}", crate::memory::debug::millis(setup)),
                 );
             }
+            let read = crate::memory::retrieve::ReadSetup {
+                store: Arc::new(crate::memory::store::Store::new(store.dir(), &id)),
+                classifier: Arc::new(NoClassifier),
+                cfg: crate::memory::retrieve::ReadConfig {
+                    selection: crate::memory::retrieve::Selection::Deterministic,
+                    request_limit: 0,
+                    ..crate::memory::retrieve::ReadConfig::default()
+                },
+            };
             crate::memory::publish::MemoryConfig {
                 debug,
+                read: Some(read),
                 ..crate::memory::publish::MemoryConfig::new(Arc::new(spool), id, HOOK_RETENTION_MS)
             }
         }),
