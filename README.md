@@ -352,7 +352,7 @@ The mode is **experimental** until the A/B evaluation of [PRD §23.15](spec/ripw
 
 ## Persistent memory (experimental)
 
-`--memory` keeps observations of the workspace between sessions ([PRD](docs/jev-mem-prd.md), [plan](spec/plan/jev-mem-plan.md)). Phases 0 to 5 are built: collection, enrichment, consolidation, reading in `context_for_task`, and the evaluation arms. It stays experimental until the hosts are shown to write and use the note (below), it is validated in real hosts (T3.11) and measured (T5.3).
+`--memory` keeps observations of the workspace between sessions ([PRD](docs/jev-mem-prd.md), [plan](spec/plan/jev-mem-plan.md)). Phases 0 to 5 are built: collection, enrichment, consolidation, reading in `context_for_task`, and the evaluation arms. It stays experimental until the hosts are shown to write and use the note (below), it is validated in real hosts (T3.11) and measured (T5.3). Suggestions for using the note, the skills and the hooks are in [`spec/memory.md`](spec/memory.md).
 
 **What an automatic memory holds:** which analysis ran (after an edit, before finishing), its outcome as the broker saw it, the files in scope with the SHA-256 of their bytes, and the names of the analyses. It also holds, by name alone, what the analysis found (`memory-observation/v2`): the symbols in scope that ripwire resolved, the callers and dependents the answer carries, the tests it points to, and the kind of each risk with its count. Example translated from Portuguese: `Event: post-edit analysis. Scope: src/auth.py. Symbols: TOKEN_TTL_SECONDS, validate_token (src/auth.py). Dependents: test_valid (tests/test_auth.py). Related tests: tests/test_auth.py. Risks: hotspot. Result: analysis complete. Test execution unknown. Evidence: situational_awareness, edit_check.` A list with nothing in it is not written. It never holds a signature, a body, a value, a diff, the message of a risk, a limitation, the answer's summary or the task's text, and a symbol the host named that ripwire did not resolve stays out. At most 16 symbols, 8 dependents and 8 tests are named; a longer list is cut at its end and says how many were left out (`+3`). These names are sent to the provider with the memory questions. Every one of them goes through the same secret and personal-data scan as a path, and one that fails refuses the whole observation: a symbol whose name contains `api_key`, for instance, does. The broker never runs the tests, so it never records that they passed, that a bug was fixed or that a merge is safe. A record written before this text (`memory-policy/v1`) is read as it is and leaves by retention.
 
@@ -419,7 +419,8 @@ MCP alone only offers tools; the agent still has to call them. Hooks make it aut
 
 | Host event | What the broker does |
 | --- | --- |
-| `UserPromptSubmit` | First prompt of the session: `context_for_task` becomes `additionalContext`. Later prompts only with `--every-prompt` |
+| `UserPromptSubmit` | First prompt of the session: `context_for_task` becomes `additionalContext`. Later prompts only with `--every-prompt`. Grok drops that stdout, so the same answer is kept for `PreToolUse` |
+| `PreToolUse` (Claude Code install, no matcher) | Once, the prompt context Grok did not deliver. Silent on Claude Code, and silent when nothing is waiting. Codex does not install this event |
 | `PostToolUse` (`Edit`/`Write`/`MultiEdit`/`NotebookEdit`/`Bash` on Claude Code, `apply_patch` on Codex) | `context_after_edit` for the edited files inside the workspace; nothing if there is nothing new. A `Bash` command counts only if it changed files: as Claude Code reports them, or else as a git fingerprint finds them (see below) |
 | `Stop` | `context_before_finish`. With `--gate`, blocks once on `attention_required` and sends the evidence; otherwise a one-line notice |
 
@@ -514,6 +515,7 @@ Manual setup, if you prefer:
 
 - Claude Code: copy `integrations/claude-code/skills/ripwire-broker/` to `.claude/skills/` and register the server with `claude mcp add ripwire-broker -- /path/ripwire-broker --workspace .` (the plugin's `integrations/claude-code/.mcp.json` goes through its `scripts/broker` and is not a file to copy).
 - Codex: add `integrations/codex/config.toml` to `~/.codex/config.toml` and the contents of `integrations/codex/AGENTS.md` to the repository's `AGENTS.md`.
+- Grok: the project skill is [`.grok/skills/ripwire-broker/SKILL.md`](.grok/skills/ripwire-broker/SKILL.md). Register the same stdio server in the host MCP config (`command` / `args` / `env`). Grok also loads a Claude skill if one is installed under `.claude/skills/`.
 - Hooks: `install --hooks` writes them for either host. `integrations/claude-code/hooks/hooks.json` holds the plugin's, in exec form through the plugin's `scripts/broker`, so it needs the plugin's variables (`${CLAUDE_PLUGIN_ROOT}`) and is not a file to copy; `integrations/codex/hooks.json` is the Codex example.
 - Other clients: `client "$(ripwire-broker prompt --workspace /repo "the task")"` sends the task followed by its context inside `<ripwire-broker-context untrusted="true">`. `<` and `>` in the payload are escaped (`\u003c`), so repository text cannot close that block.
 

@@ -25,7 +25,7 @@ usage: ripwire-broker [serve] --workspace DIR [--ripwire BIN] [--timeout-ms N] [
                                 [--memory-selection jev|deterministic] [--memory-debug-log]]
                       [--summarizer-cmd CMD [--summarizer-version-cmd CMD] [--summarizer-wait-ms N] [--summarizer-timeout-ms N]
                                 [--summarizer-cache]]
-       ripwire-broker hook <claude-code|codex> <user-prompt-submit|post-tool-use|stop> [--workspace DIR]
+       ripwire-broker hook <claude-code|codex> <user-prompt-submit|pre-tool-use|post-tool-use|stop> [--workspace DIR]
                       [--ripwire BIN] [--timeout-ms N] [--state-dir DIR] [--every-prompt] [--gate] [--log-refs]
                       [--edit-interval-ms N] [--memory [--memory-debug-log]]
        ripwire-broker hook-log --session ID [--state-dir DIR]
@@ -65,6 +65,7 @@ pub enum Host {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event {
     UserPromptSubmit,
+    PreToolUse,
     PostToolUse,
     Stop,
 }
@@ -328,6 +329,7 @@ fn host(s: Option<String>) -> Result<Host, String> {
 fn event(s: Option<String>) -> Result<Event, String> {
     match s.as_deref() {
         Some("user-prompt-submit") => Ok(Event::UserPromptSubmit),
+        Some("pre-tool-use") => Ok(Event::PreToolUse),
         Some("post-tool-use") => Ok(Event::PostToolUse),
         Some("stop") => Ok(Event::Stop),
         other => Err(usage(format_args!("unknown hook event {other:?}"))),

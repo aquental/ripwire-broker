@@ -76,8 +76,10 @@ the project's `.mcp.json` and the broker's hooks from `.claude/settings.json`.
 - **Server:** `scripts/broker serve`, which picks the binary (the `binary` option, then the pinned
   release, then `PATH`), turns the options into flags, and serves the project directory
   (`CLAUDE_PROJECT_DIR`, or the directory Claude Code started it in).
-- **Hooks:** `UserPromptSubmit`, `PostToolUse` (on `Edit|Write|MultiEdit|NotebookEdit|Bash`) and
-  `Stop` run `scripts/broker hook claude-code <event>` in exec form, with a 60 s timeout. They follow
+- **Hooks:** `UserPromptSubmit`, `PreToolUse`, `PostToolUse` (on `Edit|Write|MultiEdit|NotebookEdit|Bash`) and
+  `Stop` run `scripts/broker hook claude-code <event>` in exec form, with a 60 s timeout.
+  `PreToolUse` has no matcher. It delivers the first prompt's context once when the host dropped
+  the `UserPromptSubmit` stdout (Grok); on Claude Code it stays silent. They follow
   each event's `cwd`; a missing binary makes them pass silently rather than block the session.
   `SessionStart` runs `scripts/broker check` (10 s): one line when something is missing, nothing
   otherwise.

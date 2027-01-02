@@ -32,16 +32,21 @@ What follows is the per-workspace alternative; use one or the other, not both.";
 
 /// The hook events `install` writes for `host`: (host event, `hook` argument, tool matcher).
 /// The plugin's `hooks/hooks.json` mirrors the Claude Code ones (tests/plugin.rs).
-pub fn events(host: Host) -> [(&'static str, &'static str, Option<&'static str>); 3] {
+/// Claude Code also gets `PreToolUse`, with no matcher: Grok loads those settings and drops an
+/// allowing `UserPromptSubmit` hook's stdout, so the first tool of the session replays the
+/// prompt context. On Claude Code that hook stays silent.
+pub fn events(host: Host) -> Vec<(&'static str, &'static str, Option<&'static str>)> {
     let edits = match host {
         Host::ClaudeCode => "Edit|Write|MultiEdit|NotebookEdit|Bash",
         Host::Codex => "apply_patch|Edit|Write",
     };
-    [
-        ("UserPromptSubmit", "user-prompt-submit", None),
-        ("PostToolUse", "post-tool-use", Some(edits)),
-        ("Stop", "stop", None),
-    ]
+    let mut events = vec![("UserPromptSubmit", "user-prompt-submit", None)];
+    if host == Host::ClaudeCode {
+        events.push(("PreToolUse", "pre-tool-use", None));
+    }
+    events.push(("PostToolUse", "post-tool-use", Some(edits)));
+    events.push(("Stop", "stop", None));
+    events
 }
 
 /// A hook command this broker installed: its program is a broker (see `is_broker_name`) or
