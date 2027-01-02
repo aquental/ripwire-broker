@@ -52,6 +52,11 @@ Três testes que só rodam com `--ignored`. Mandam só conteúdo sintético.
 cargo test --features online --test online_live -- --ignored --nocapture
 ```
 
+Os três chamam só `jev-1.16.0`. Para o `clef-2`, a mesma suíte com
+`RIPWIRE_BROKER_LIVE_PROVIDER=cloudflare`, o account id em `RIPWIRE_BROKER_LIVE_ACCOUNT_ID`
+ou `RIPWIRE_BROKER_ACCOUNT_ID`, e o token em `RIPWIRE_BROKER_CLEF_API_KEY`. Outro nome em
+`RIPWIRE_BROKER_LIVE_MODEL` faz o teste falhar antes da chamada.
+
 **Aprovado:** `3 passed`. São `a_real_provider_classifies_the_synthetic_corpus`,
 `a_real_provider_enriches_a_synthetic_repository` e `the_pinned_model_answers_a_choice`.
 **Se falhar:** sem chave eles falham de propósito; com 401, a chave está errada ou vencida

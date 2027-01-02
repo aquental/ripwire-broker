@@ -562,7 +562,7 @@ The commands underneath, and the opt-in ones:
 cargo test                 # core, hooks, notes, CLI and the A/B instrument (fixtures), MCP e2e and upstream against the real ripwire
 cargo test --features online   # also the HTTP client against a local fixture server
 RIPWIRE_BROKER_TEST_MODEL="ollama run --nowordwrap phi4" cargo test -- --ignored   # a real local model
-RIPWIRE_BROKER_JEV_API_KEY=... cargo test --features online --test online_live -- --ignored   # the real classifier, synthetic content only
+RIPWIRE_BROKER_JEV_API_KEY=... cargo test --features online --test online_live -- --ignored   # the real classifier, synthetic content only; calls jev-1.16.0. For clef-2 set RIPWIRE_BROKER_LIVE_PROVIDER=cloudflare and RIPWIRE_BROKER_CLEF_API_KEY
 cargo run --release --example spike -- /path/to/repo "task"   # Phase 0 measurements
 ```
 

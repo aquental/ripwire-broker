@@ -5,14 +5,18 @@
 //! RIPWIRE_BROKER_JEV_API_KEY=... cargo test --features online --test online_live -- --ignored
 //! ```
 //!
-//! The same tests run against Cloudflare's Clef (D-166), with a Workers AI token in the same
-//! variable. These three are read by the tests only; the binary has no such variables:
+//! The same tests run against Cloudflare's Clef (D-166), with the Workers AI token in
+//! `RIPWIRE_BROKER_CLEF_API_KEY`. These names are read by the tests only; the binary has no
+//! such variables:
 //!
 //! ```text
 //! RIPWIRE_BROKER_LIVE_PROVIDER=cloudflare RIPWIRE_BROKER_LIVE_ACCOUNT_ID=... \
-//!   [RIPWIRE_BROKER_LIVE_MODEL=clef-2] RIPWIRE_BROKER_JEV_API_KEY=... \
+//!   RIPWIRE_BROKER_CLEF_API_KEY=... \
 //!   cargo test --features online --test online_live -- --ignored
 //! ```
+//!
+//! The call names the provider's pinned model and no other: `jev-1.16.0` on TypeSafe,
+//! `clef-2` on Cloudflare. `RIPWIRE_BROKER_LIVE_MODEL`, if set, must be that same name.
 //!
 //! Only invented content is sent (the S4.0b corpus and `common::sample_repo`), and only
 //! digests, probabilities and timings are printed (PRD §23.14).
@@ -35,32 +39,62 @@ use std::time::{Duration, Instant};
 /// These tests only run when asked for with `--ignored`; asked for without a key, they fail
 /// instead of passing without checking anything.
 fn live_client() -> JevClient {
-    let key = Credential::from_env()
-        .expect("the live tests need RIPWIRE_BROKER_JEV_API_KEY in the environment");
     let (provider, account, model) = live_target();
+    let key = match provider {
+        JevProvider::TypeSafe => Credential::from_env()
+            .expect("the live tests need RIPWIRE_BROKER_JEV_API_KEY in the environment"),
+        JevProvider::Cloudflare => {
+            Credential::from_env_value(std::env::var("RIPWIRE_BROKER_CLEF_API_KEY").ok().as_deref())
+                .expect(
+                    "the Cloudflare live tests need RIPWIRE_BROKER_CLEF_API_KEY in the environment",
+                )
+        }
+    };
     let timeout = Duration::from_secs(15);
     JevClient::for_provider(provider, account.as_deref(), Some(key), &model, timeout).unwrap()
 }
 
 /// Who the live tests ask: TypeSafe's pinned model unless `RIPWIRE_BROKER_LIVE_PROVIDER` says
-/// otherwise.
+/// otherwise. The model is always that provider's pin, never an older name.
 fn live_target() -> (JevProvider, Option<String>, String) {
     let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
     let provider = match var("RIPWIRE_BROKER_LIVE_PROVIDER") {
         None => JevProvider::TypeSafe,
         Some(name) => JevProvider::parse(&name).expect("typesafe or cloudflare"),
     };
-    let model = var("RIPWIRE_BROKER_LIVE_MODEL").unwrap_or(provider.default_model().into());
-    (provider, var("RIPWIRE_BROKER_LIVE_ACCOUNT_ID"), model)
+    let model = provider.default_model().to_string();
+    if let Some(asked) = var("RIPWIRE_BROKER_LIVE_MODEL") {
+        assert_eq!(
+            asked,
+            model,
+            "live tests call only {model} on {}",
+            provider.name()
+        );
+    }
+    let account =
+        var("RIPWIRE_BROKER_LIVE_ACCOUNT_ID").or_else(|| var("RIPWIRE_BROKER_ACCOUNT_ID"));
+    (provider, account, model)
+}
+
+#[test]
+fn the_live_tests_call_only_the_pinned_model() {
+    let (provider, _, model) = live_target();
+    assert_eq!(model, provider.default_model());
+    match provider {
+        JevProvider::TypeSafe => assert_eq!(model, "jev-1.16.0"),
+        JevProvider::Cloudflare => assert_eq!(model, "clef-2"),
+    }
 }
 
 #[tokio::test]
-#[ignore = "calls the real provider; set RIPWIRE_BROKER_JEV_API_KEY"]
+#[ignore = "calls the real provider; set RIPWIRE_BROKER_JEV_API_KEY or RIPWIRE_BROKER_CLEF_API_KEY"]
 async fn a_real_provider_classifies_the_synthetic_corpus() {
     let client = live_client();
     let [mut admission, mut selection] = <[_; 2]>::try_from(jev_corpus::requests()).unwrap();
+    let model = live_target().2;
     for req in [&mut admission, &mut selection] {
-        req.model = live_target().2;
+        req.model = model.clone();
+        assert_eq!(req.model, model);
     }
 
     for req in [&admission, &selection] {
@@ -68,7 +102,7 @@ async fn a_real_provider_classifies_the_synthetic_corpus() {
         let answers = client.classify(req).await.unwrap();
         let digest = format!("{:x}", Sha256::digest(serde_json::to_string(req).unwrap()));
         eprintln!(
-            "sha256:{digest} {:?} in {} ms",
+            "{model} sha256:{digest} {:?} in {} ms",
             answers,
             started.elapsed().as_millis()
         );
@@ -89,7 +123,7 @@ async fn a_real_provider_classifies_the_synthetic_corpus() {
 }
 
 #[tokio::test]
-#[ignore = "calls the real provider and ripwire; set RIPWIRE_BROKER_JEV_API_KEY"]
+#[ignore = "calls the real provider and ripwire; set RIPWIRE_BROKER_JEV_API_KEY or RIPWIRE_BROKER_CLEF_API_KEY"]
 async fn a_real_provider_enriches_a_synthetic_repository() {
     assert!(
         common::ripwire_available(),
@@ -112,11 +146,13 @@ async fn a_real_provider_enriches_a_synthetic_repository() {
 
     let online = env.provenance.online.clone().unwrap();
     eprintln!(
-        "discovery {} with {} requests in {} ms",
+        "{} discovery {} with {} requests in {} ms",
+        online.model,
         online.discovery,
         online.requests,
         started.elapsed().as_millis()
     );
+    assert_eq!(online.model, live_target().2);
     assert_eq!(online.discovery, "complete");
     assert!(online.requests > 0);
     assert!(
@@ -130,7 +166,7 @@ async fn a_real_provider_enriches_a_synthetic_repository() {
 /// Until this has run once and its result is in the changelog, implicit time (T2.7) and the
 /// representation decision (Phase 4) rest on the documented contract only.
 #[tokio::test]
-#[ignore = "calls the real provider; set RIPWIRE_BROKER_JEV_API_KEY"]
+#[ignore = "calls the real provider; set RIPWIRE_BROKER_JEV_API_KEY or RIPWIRE_BROKER_CLEF_API_KEY"]
 async fn the_pinned_model_answers_a_choice() {
     use ripwire_broker::online::classifier::MemoryClassifier;
     use ripwire_broker::online::request::{JevQuestion, StateRequest};
@@ -163,7 +199,8 @@ async fn the_pinned_model_answers_a_choice() {
         panic!("not a valid Choice: {:?}", got[0]);
     };
     eprintln!(
-        "choice: {selected}, probabilities {probabilities:?}, {} ms",
+        "{} choice: {selected}, probabilities {probabilities:?}, {} ms",
+        live_target().2,
         started.elapsed().as_millis()
     );
     assert_eq!(selected, "after", "invented content with an explicit order");

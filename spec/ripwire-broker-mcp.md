@@ -1680,9 +1680,10 @@ produto, mas não substituem a avaliação A/B específica do `ripwire-broker`.
 
 ## 23. Adaptador opcional `--online`
 
-**Estado:** Fases 4 e 5 implementadas atrás da feature Cargo `online`, e testadas ao vivo contra
-`jev-1.13.0` ([D-065](changelog.md#d-065--aprovação-das-propostas-das-fases-4-e-5) a
-[D-085](changelog.md#d-085--testes-live)). Pendente: o corpus A/B e a barra de produto do §23.15;
+**Estado:** Fases 4 e 5 implementadas atrás da feature Cargo `online`. Os testes ao vivo chamam
+só `jev-1.16.0` na TypeSafe e `clef-2` na Cloudflare
+([D-212](changelog.md#d-212--os-testes-ao-vivo-chamam-só-jev-1160-e-clef-2)); a gravação
+histórica do Sprint 0 continua em `jev-1.13.0`. Pendente: o corpus A/B e a barra de produto do §23.15;
 até lá o modo é **experimental**. O instrumento que mede a barra existe desde o
 [D-116](changelog.md#d-116--plano-da-avaliação-ab-e-de-session_hits-em-uso-real) (`ripwire-eval`, braço
 `broker-online`); falta a rodada real. As lacunas do §23.17 foram resolvidas como diz o seu fim.
@@ -2472,8 +2473,9 @@ O CA-10 (§18) continua valendo sem alteração, e o CA-ONLINE-01 o complementa.
   logs e cache; conteúdo com instruções maliciosas permanece em campo de dados;
   ausência de rede sem `--online` validada em ambiente isolado.
 - **Live:** fora da suíte padrão; opt-in, com credencial externa, corpus não
-  sensível e registro só de digests e métricas. O fixture live do Sprint 0 é gravado
-  assim, contra `jev-1.13.0`.
+  sensível e registro só de digests e métricas. Os testes ao vivo chamam só o modelo
+  pinado: `jev-1.16.0` na TypeSafe e `clef-2` na Cloudflare (D-212). O fixture live
+  do Sprint 0 continua gravado contra `jev-1.13.0`.
 
 Os limites da v0.1 descritos como observados são ponto de partida de
 compatibilidade, não garantia de que o provider manterá o contrato. Toda chamada
