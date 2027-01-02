@@ -208,7 +208,7 @@ struct Pending {
 
 fn digest(req: &JevRequest) -> String {
     let json = serde_json::to_vec(req).unwrap_or_default();
-    format!("sha256:{:x}", Sha256::digest(json))
+    format!("sha256:{}", crate::hex_lower(Sha256::digest(json)))
 }
 
 impl OnlineEngine {

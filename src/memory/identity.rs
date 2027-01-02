@@ -20,7 +20,7 @@ pub fn hash(parts: &[&str]) -> String {
         h.update((p.len() as u64).to_le_bytes());
         h.update(p.as_bytes());
     }
-    format!("{:x}", h.finalize())
+    crate::hex_lower(h.finalize())
 }
 
 /// The canonical root, the worktree's git-dir and the repository's common dir; a root outside

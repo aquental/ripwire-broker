@@ -119,7 +119,7 @@ pub fn project(state: &SessionState, now: u64) -> Option<Snapshot> {
 }
 
 fn hex(bytes: impl AsRef<[u8]>) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    crate::hex_lower(Sha256::digest(bytes))
 }
 
 pub fn workspace_key(root: &Path) -> String {
@@ -141,7 +141,7 @@ pub fn path(state_dir: &Path, host: &str, session_id: &str, root: &Path) -> Path
     }
     state_dir
         .join("statusline")
-        .join(format!("{:x}.json", h.finalize()))
+        .join(format!("{}.json", crate::hex_lower(h.finalize())))
 }
 
 pub fn publish(

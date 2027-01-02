@@ -93,11 +93,11 @@ Versões resolvidas vêm de [Cargo.lock](../Cargo.lock), não de suposição sob
 | Rust / edition | `1.98.1` / `2024` | Tipos, persistência, algoritmos e CLI; clippy/rustfmt do toolchain |
 | ripwire-broker | `0.1.0`, commit do cabeçalho | Envelope, hooks, budget e avaliação |
 | Ripwire MCP | mínimo `0.6.4`; binário encontrado `0.6.4`, `built_from=b343b9883` | Fatos, referências, análise estrutural e revalidação; guardar versão efetiva |
-| rust-mcp-sdk | `=2.0.0` | Cliente/servidor stdio; manter as três tools públicas |
+| rust-mcp-sdk | `=2.4.0` | Cliente/servidor stdio; manter as três tools públicas |
 | tokio / tokio-util | `1.53.1` / `0.7.19` | Worker, fila, deadlines, cancelamento; não esperar HTTP sob lock |
 | async-trait / futures-util | `0.1.92` / `0.3.34` | Fronteiras de transporte e execução assíncrona |
 | serde / serde_json | `1.0.229` / `1.0.151` | Schemas versionados e JSON canônico controlado |
-| sha2 | `0.10.9` | IDs, snapshots, integridade e chaves de cache |
+| sha2 | `0.11.3` | IDs, snapshots, integridade e chaves de cache |
 | ignore | `0.4.33` | Reutilizar elegibilidade e exclusões, inclusive rechecagem antes de envio |
 | libc | `0.2.189` | Flags de abertura segura já usadas no projeto |
 | unicode-width | `0.2.2` | Statusline existente; não armazenar memória no snapshot visual |

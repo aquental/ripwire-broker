@@ -556,7 +556,9 @@ fn order(cfg: &RunConfig, round: &str, repeat: u32) -> Vec<Arm> {
     let mut arms = cfg.arms.clone();
     if let Some(seed) = cfg.shuffle {
         arms.sort_by_cached_key(|a| {
-            Sha256::digest(format!("{seed}\0{round}\0{repeat}\0{}", a.name())).to_vec()
+            Sha256::digest(format!("{seed}\0{round}\0{repeat}\0{}", a.name()))
+                .as_slice()
+                .to_vec()
         });
     }
     arms

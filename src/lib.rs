@@ -8,6 +8,11 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::print_stdout, clippy::dbg_macro)]
 
+/// Lowercase hex of a digest. `sha2` 0.11 returns an array that no longer implements `LowerHex`.
+pub(crate) fn hex_lower(bytes: impl AsRef<[u8]>) -> String {
+    bytes.as_ref().iter().map(|b| format!("{b:02x}")).collect()
+}
+
 mod bounded;
 pub mod broker;
 /// Public for the property that memory never pushes an envelope past its budget (PRD jev-mem

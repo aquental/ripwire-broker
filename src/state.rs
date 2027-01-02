@@ -40,7 +40,7 @@ impl StateStore {
 
     /// The session id is named by its hash, so the file name reveals nothing.
     fn path(&self, session_id: &str) -> PathBuf {
-        let name = format!("{:x}", Sha256::digest(session_id.as_bytes()));
+        let name = crate::hex_lower(Sha256::digest(session_id.as_bytes()));
         self.dir.join(format!("{name}.json"))
     }
 

@@ -154,7 +154,12 @@ fn the_live_recording_still_matches_prompts_v1() {
 
     let digests: Vec<String> = jev_corpus::requests()
         .iter()
-        .map(|r| format!("{:x}", Sha256::digest(serde_json::to_string(r).unwrap())))
+        .map(|r| {
+            Sha256::digest(serde_json::to_string(r).unwrap())
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>()
+        })
         .collect();
 
     let recorded: Vec<&str> = fixture["exchanges"]

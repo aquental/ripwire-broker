@@ -116,7 +116,10 @@ async fn a_real_provider_classifies_the_synthetic_corpus() {
     for req in [&admission, &selection] {
         let started = Instant::now();
         let answers = client.classify(req).await.unwrap();
-        let digest = format!("{:x}", Sha256::digest(serde_json::to_string(req).unwrap()));
+        let digest = Sha256::digest(serde_json::to_string(req).unwrap())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>();
         eprintln!(
             "{model} sha256:{digest} {:?} in {} ms",
             answers,

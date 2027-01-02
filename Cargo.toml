@@ -8,7 +8,7 @@ default-run = "ripwire-broker"
 
 [dependencies]
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
-rust-mcp-sdk = { version = "=2.0.0", default-features = false, features = [
+rust-mcp-sdk = { version = "=2.4.0", default-features = false, features = [
   "server",
   "client",
   "macros",
@@ -17,7 +17,7 @@ rust-mcp-sdk = { version = "=2.0.0", default-features = false, features = [
 async-trait = "0.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
-sha2 = "0.10"
+sha2 = "0.11"
 ignore = "0.4"
 tokio-util = "0.7"
 secrecy = { version = "0.10", optional = true }

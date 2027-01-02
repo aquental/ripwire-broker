@@ -39,7 +39,7 @@ enum Miss {
 /// memories by id, and why the read stopped.
 fn said(query: &str, got: &Recalled, took: std::time::Duration) -> String {
     use sha2::Digest as _;
-    let hash = format!("{:x}", sha2::Sha256::digest(query.as_bytes()));
+    let hash = crate::hex_lower(sha2::Sha256::digest(query.as_bytes()));
     let mut line = format!("task#{} ({} chars)", &hash[..8], query.chars().count());
     match &got.read {
         Some(r) => {

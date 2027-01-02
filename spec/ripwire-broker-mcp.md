@@ -6,7 +6,7 @@
 > **Versão do PRD:** 0.4
 > **Data:** 2026-10-01
 > **Linguagem:** Rust
-> **SDK MCP:** [`rust-mcp-sdk` 2.0.0](https://crates.io/crates/rust-mcp-sdk)
+> **SDK MCP:** [`rust-mcp-sdk` 2.4.0](https://crates.io/crates/rust-mcp-sdk)
 > **Dependência principal:** servidor MCP do [Ripwire](https://github.com/redhat-et/ripwire)
 > **Postura padrão:** local, offline, read-only e com orçamento explícito de contexto
 > **Adaptador opcional:** `--online`, classificador semântico remoto desligado por padrão ([§23](#23-adaptador-opcional---online))
@@ -409,7 +409,7 @@ nome dele.
 ### 7.5 Stack de implementação
 
 O `ripwire-broker` será implementado em **Rust** com
-[`rust-mcp-sdk` 2.0.0](https://crates.io/crates/rust-mcp-sdk). Essa versão
+[`rust-mcp-sdk` 2.4.0](https://crates.io/crates/rust-mcp-sdk). Essa versão
 implementa o protocolo MCP `2026-07-28` stateless e fornece os dois papéis de que
 o broker precisa:
 
@@ -1210,7 +1210,7 @@ os RF-ONLINE do §23.12.
 
 ### 14.4 Manutenibilidade
 
-- integração MCP concentrada em um adapter baseado em `rust-mcp-sdk` 2.0.0;
+- integração MCP concentrada em um adapter baseado em `rust-mcp-sdk` 2.4.0;
 - adaptador upstream isolado do modelo de saída;
 - regras de roteamento explícitas e testáveis. No MVP, as listas de palavras são
   constantes em `src/router.rs`, cobertas por testes, e `mode` permite contornar o
@@ -1663,7 +1663,7 @@ Decididas: o mantenedor aceitou as recomendações D1 a D6 do §24.13.
 
 - [Ripwire — README e referência de comandos](https://github.com/redhat-et/ripwire)
 - [Ripwire — MCP skill/reference](https://github.com/redhat-et/ripwire/tree/main/skills/ripwire-mcp)
-- [`rust-mcp-sdk` 2.0.0 — crates.io](https://crates.io/crates/rust-mcp-sdk)
+- [`rust-mcp-sdk` 2.4.0 — crates.io](https://crates.io/crates/rust-mcp-sdk)
 - [`rust-mcp-sdk` — código, exemplos e guia de upgrade](https://github.com/rust-mcp-stack/rust-mcp-sdk)
 - [Graft — contexto automático e integração com agentes](https://github.com/trailhq/Graft)
 - [TypeSafe AI — Introducing System One Models & Jev](https://typesafe.ai/blog/introducing-system-one-models-and-jev)
