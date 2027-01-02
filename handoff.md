@@ -1,7 +1,7 @@
 # Handoff — ripwire-broker
 
-Estado em 2026-12-31, até o
-[D-208](spec/changelog.md#d-208--o-clef-2-passa-a-ser-o-padrão-da-cloudflare).
+Estado em 2027-01-01, até o
+[D-209](spec/changelog.md#d-209--hook-frio-contra-mcp-quente-e-o-ripwire-068-contra-o-065).
 Quem é agente começa pelo [`AGENTS.md`](AGENTS.md): comandos, regras e o que pede o mantenedor.
 O passo a passo de cada teste que falta está em
 [`spec/plan/roteiro-testes-pendentes.md`](spec/plan/roteiro-testes-pendentes.md).
