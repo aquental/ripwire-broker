@@ -88,6 +88,23 @@ pub struct SessionState {
     /// Belongs to one event: never saved.
     #[serde(skip)]
     pub shell_edits: Vec<String>,
+    /// Prompt context a host dropped (Grok discards an allowing `UserPromptSubmit` hook's
+    /// stdout). The next `PreToolUse` of the session delivers it once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_prompt: Option<PendingPrompt>,
+    /// Set by `plan` for this event only: the host will not show the prompt injection.
+    #[serde(skip)]
+    pub defer_prompt_context: bool,
+}
+
+/// What `PreToolUse` still has to deliver after the prompt hook computed it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PendingPrompt {
+    pub context: String,
+    pub notice: String,
+    pub memory: SessionMemory,
+    pub log: LogEntry,
+    pub delivered: u64,
 }
 
 /// What one session's hooks did, in counts only (PRD 16.1).
@@ -184,47 +201,12 @@ fn status_of(s: Status) -> AnalysisStatus {
 /// Called exactly for the answers that reach the model, so it also keeps the tally of what
 /// was delivered whole.
 fn record(state: &mut SessionState, event: Event, env: &Envelope, policy: &Policy) {
-    let whole = env
-        .items
-        .iter()
-        .filter(|i| i.why_included != session::SEEN_REFERENCE)
-        .count()
-        + env.tests.len()
-        + env.risks.len()
-        + env.notes.len();
-    state.stats.injections += 1;
-    state.stats.delivered += whole as u64;
-    let refs = if policy.log_refs {
-        env.items
-            .iter()
-            .map(|i| match &i.symbol {
-                Some(sym) => format!("{}#{sym}", i.path),
-                None => i.path.clone(),
-            })
-            .collect()
-    } else {
-        vec![]
-    };
-    state.log.push(LogEntry {
-        at: now(),
-        event: event_name(event).into(),
-        tool: env.tool.into(),
-        request_id: env.provenance.request_id,
-        items: env.items.len(),
-        tests: env.tests.len(),
-        risks: env.risks.len(),
-        tokens: env.budget.estimated_tokens,
-        refs,
-    });
-    if state.log.len() > LOG_ENTRIES {
-        state.log.remove(0);
-    }
-    if let Some(s) = state.statusline.as_mut() {
-        s.last_delivery = Some(Delivery {
-            at: now(),
-            estimated_tokens: env.budget.estimated_tokens,
-        });
-    }
+    remember_injection(
+        state,
+        log_entry(event, env, policy),
+        delivered_whole(env),
+        env.budget.estimated_tokens,
+    );
 }
 
 #[derive(Debug, Clone)]
@@ -271,8 +253,70 @@ impl Default for Policy {
 fn event_name(event: Event) -> &'static str {
     match event {
         Event::UserPromptSubmit => "UserPromptSubmit",
+        Event::PreToolUse => "PreToolUse",
         Event::PostToolUse => "PostToolUse",
         Event::Stop => "Stop",
+    }
+}
+
+/// Grok's stdin carries `hookEventName` in snake_case (`user_prompt_submit`). Claude Code and
+/// Codex send only `hook_event_name`. Grok drops an allowing prompt hook's stdout, so that
+/// context has to wait for `PreToolUse`.
+fn drops_prompt_context(input: &Value) -> bool {
+    input
+        .get("hookEventName")
+        .and_then(Value::as_str)
+        .is_some_and(|name| name.contains('_'))
+}
+
+/// Items, tests, risks and notes an envelope delivered whole.
+fn delivered_whole(env: &Envelope) -> u64 {
+    (env.items
+        .iter()
+        .filter(|i| i.why_included != session::SEEN_REFERENCE)
+        .count()
+        + env.tests.len()
+        + env.risks.len()
+        + env.notes.len()) as u64
+}
+
+fn log_entry(event: Event, env: &Envelope, policy: &Policy) -> LogEntry {
+    let refs = if policy.log_refs {
+        env.items
+            .iter()
+            .map(|i| match &i.symbol {
+                Some(sym) => format!("{}#{sym}", i.path),
+                None => i.path.clone(),
+            })
+            .collect()
+    } else {
+        vec![]
+    };
+    LogEntry {
+        at: now(),
+        event: event_name(event).into(),
+        tool: env.tool.into(),
+        request_id: env.provenance.request_id,
+        items: env.items.len(),
+        tests: env.tests.len(),
+        risks: env.risks.len(),
+        tokens: env.budget.estimated_tokens,
+        refs,
+    }
+}
+
+fn remember_injection(state: &mut SessionState, entry: LogEntry, delivered: u64, tokens: u32) {
+    state.stats.injections += 1;
+    state.stats.delivered += delivered;
+    state.log.push(entry);
+    if state.log.len() > LOG_ENTRIES {
+        state.log.remove(0);
+    }
+    if let Some(s) = state.statusline.as_mut() {
+        s.last_delivery = Some(Delivery {
+            at: now(),
+            estimated_tokens: tokens,
+        });
     }
 }
 
@@ -563,8 +607,10 @@ fn plan(
             };
             let first = state.prompts_seen == 0;
             state.prompts_seen += 1;
+            state.defer_prompt_context = drops_prompt_context(input);
             let (marker, task) = marker(prompt);
             if let Some(paused) = toggle(state, marker) {
+                state.pending_prompt = None;
                 return Plan::Done(Some(paused));
             }
             if state.opted_out || (!first && !policy.every_prompt) {
@@ -573,6 +619,27 @@ fn plan(
             let mut req = TaskRequest::new(task);
             req.budget_tokens = capped(policy.prompt_budget);
             Plan::Prompt(req)
+        }
+        Event::PreToolUse if state.opted_out => {
+            state.pending_prompt = None;
+            Plan::Done(None)
+        }
+        Event::PreToolUse => {
+            let Some(mut pending) = state.pending_prompt.take() else {
+                return Plan::Done(None);
+            };
+            state.memory = pending.memory;
+            pending.log.event = event_name(Event::PreToolUse).into();
+            pending.log.at = now();
+            let tokens = pending.log.tokens;
+            remember_injection(state, pending.log, pending.delivered, tokens);
+            Plan::Done(Some(json!({
+                "hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "additionalContext": pending.context,
+                },
+                "systemMessage": pending.notice,
+            })))
         }
         Event::PostToolUse | Event::Stop if state.opted_out => Plan::Done(None),
         Event::PostToolUse => {
@@ -679,6 +746,16 @@ async fn ask(
             // tokens and tells it nothing to act on; like an edit without news, it stays out
             // (D-130). The analysis above still reaches the status line.
             if !carries_content(&env) {
+                return Ok(None);
+            }
+            if state.defer_prompt_context {
+                state.pending_prompt = Some(PendingPrompt {
+                    context: render(&env),
+                    notice: notice(&env),
+                    memory: broker.session_snapshot(),
+                    log: log_entry(event, &env, policy),
+                    delivered: delivered_whole(&env),
+                });
                 return Ok(None);
             }
             record(state, event, &env, policy);
@@ -835,7 +912,10 @@ pub async fn run(args: &HookArgs, stdin: &str) -> Option<Value> {
         state.host_reports_bash_edits = true;
         state.worktree = None;
     }
-    if args.host == Host::ClaudeCode && args.event != Event::Stop && state.host_reports_bash_edits {
+    if args.host == Host::ClaudeCode
+        && matches!(args.event, Event::UserPromptSubmit | Event::PostToolUse)
+        && state.host_reports_bash_edits
+    {
         if shell {
             let mut changed = host_edits.unwrap_or_default();
             // The host names paths as it sees them; the root is canonical. Either form counts.
@@ -851,7 +931,9 @@ pub async fn run(args: &HookArgs, stdin: &str) -> Option<Value> {
             }
             state.shell_edits = changed;
         }
-    } else if args.host == Host::ClaudeCode && args.event != Event::Stop {
+    } else if args.host == Host::ClaudeCode
+        && matches!(args.event, Event::UserPromptSubmit | Event::PostToolUse)
+    {
         let before = state.worktree.take();
         let was = (state.worktree_off, state.slow_fingerprints);
         if let (Some(r), false) = (root.as_deref(), state.worktree_off) {

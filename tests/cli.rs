@@ -83,6 +83,13 @@ fn each_subcommand_parses_its_flags() {
             ..
         }))
     ));
+    assert!(matches!(
+        parse(&["hook", "claude-code", "pre-tool-use"]),
+        Ok(Command::Hook(cli::HookArgs {
+            event: Event::PreToolUse,
+            ..
+        }))
+    ));
 
     assert_eq!(
         parse(&["hook-log", "--session", "abc", "--state-dir", "/s"]),
@@ -2192,7 +2199,7 @@ fn install_online_keeps_hooks_offline() {
     let (_ws, root, _, _) = install_online(&["--hooks", "--write"]);
 
     let settings = read_json(&root.join(".claude/settings.json"));
-    for event in ["UserPromptSubmit", "PostToolUse", "Stop"] {
+    for event in ["UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"] {
         let hooks = commands(&settings, event);
         assert!(!hooks.is_empty());
         assert!(
@@ -4925,7 +4932,7 @@ fn install_with_memory_writes_the_flag_and_never_the_key() {
         json!({"RIPWIRE_BROKER_JEV_API_KEY": "${RIPWIRE_BROKER_JEV_API_KEY}"})
     );
     let settings = read_json(&root.join(".claude/settings.json"));
-    for event in ["UserPromptSubmit", "PostToolUse", "Stop"] {
+    for event in ["UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"] {
         for c in commands(&settings, event) {
             assert!(c.contains("--memory") && !c.contains("--online"), "{c}");
         }
@@ -5836,7 +5843,7 @@ fn install_with_the_debug_log_writes_it_on_the_server_and_the_hooks() {
         ])
     );
     let settings = read_json(&root.join(".claude/settings.json"));
-    for event in ["UserPromptSubmit", "PostToolUse", "Stop"] {
+    for event in ["UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"] {
         for c in commands(&settings, event) {
             assert!(c.contains("--memory --memory-debug-log"), "{c}");
         }
